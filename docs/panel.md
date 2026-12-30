@@ -15,8 +15,7 @@ buttons.
 
 In the keyboard, **Copy** puts the text of the field being typed in into the clipboard (up to 2048
 bytes; an empty field leaves the clipboard as it is), and **Paste** types the clipboard into the
-field at the cursor. The buttons are labelled in the app's language when they are put in; after a
-change of language, switch them off and on.
+field at the cursor. The two buttons speak the language the keyboard is set to and change with it.
 
 What Copy takes depends on the app:
 

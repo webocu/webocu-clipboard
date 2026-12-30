@@ -7,8 +7,6 @@ btn.clear	Clear the clipboard	Очистить буфер	Zwischenablage leeren	
 btn.quit	Close the app	Закрыть приложение	App schließen	Cerrar la aplicación	Fermer l'application	Zamknij aplikację	Затвори апликацију	Закрити застосунок
 tile.boot	Start with TV	Запуск вместе с ТВ	Mit dem TV starten	Iniciar con la TV	Démarrer avec la TV	Start z telewizorem	Покрени са ТВ-ом	Запуск разом із ТБ
 tile.buttons	Copy and Paste	Копирование и вставка	Kopieren und Einfügen	Copiar y pegar	Copier-coller	Kopiuj i wklej	Копирање и лепљење	Копіювання і вставлення
-kbd.copy	Copy	Копировать	Kopieren	Copiar	Copier	Kopiuj	Копирај	Копіювати
-kbd.paste	Paste	Вставить	Einfügen	Pegar	Coller	Wklej	Налепи	Вставити
 clip.checking	Checking the keyboard…	Проверка клавиатуры…	Tastatur wird geprüft…	Comprobando el teclado…	Vérification du clavier…	Sprawdzanie klawiatury…	Провера тастатуре…	Перевірка клавіатури…
 clip.on	Copy and Paste are on	Копирование и вставка включены	Kopieren und Einfügen sind an	Copiar y pegar activados	Copier-coller activé	Kopiowanie i wklejanie włączone	Копирање и лепљење су укључени	Копіювання і вставлення увімкнено
 clip.off	Copy and Paste are off	Копирование и вставка выключены	Kopieren und Einfügen sind aus	Copiar y pegar desactivados	Copier-coller désactivé	Kopiowanie i wklejanie wyłączone	Копирање и лепљење су искључени	Копіювання і вставлення вимкнено

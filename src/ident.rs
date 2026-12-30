@@ -15,8 +15,8 @@ pub struct Ident {
     /// The app's folder as root sees it (a Developer Mode install).
     pub root_dir: String,
     /// The app's folder outside its package, as the other webocu apps keep one (writable from the
-    /// jail, it outlives a reinstall): the settings and labels.txt, which scripts/clipboard.sh reads as
-    /// root, clip.txt (the clipboard), which the keyboard writes, and clipboard.log.
+    /// jail, it outlives a reinstall): the settings, clip.txt (the clipboard), which the keyboard
+    /// writes, and clipboard.log.
     pub data: String,
     pub prefs: String,
     pub log: String,

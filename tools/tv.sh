@@ -211,10 +211,11 @@ echo; echo '== $BIN'; for p in \$(pidof $BIN); do grep -E 'VmRSS|VmHWM' /proc/\$
     ;;
 install)
     # Close the app first: an install while it runs leaves the old files in place ("app is locked").
-    # Done when the installed binary and SDL are the package's (the version number alone is no proof,
-    # and the binary alone is none either: a change to SDL only leaves it as it was).
+    # Done when the installed binary, SDL, the keyboard library and the root script are the package's
+    # (the version number alone is no proof, and one file alone is none either: a change to another
+    # leaves it as it was, and the install, still running, fails when the app is launched).
     ipk=${1:?ipk}; bin=${2:?the packaged binary}
-    files="$BIN lib/libSDL2-2.0.so.0"
+    files="$BIN lib/libSDL2-2.0.so.0 lib/libclipkbd.so scripts/clipboard.sh"
     want=$(cd "$(dirname "$bin")" && md5sum $files | cut -d' ' -f1 | tr '\n' ' ')
     remote=/media/developer/temp/$(basename "$ipk")
     luna luna://com.webos.service.applicationmanager/closeByAppId "{\"id\":\"$APP_ID\"}" >/dev/null || true
@@ -229,7 +230,7 @@ install)
         got=$(tv "cd $APP_DIR && md5sum $files 2>/dev/null | cut -d' ' -f1 | tr '\n' ' '" || true)
         if [ "$got" = "$want" ]; then
             tv "rm -f '$remote'" || true
-            echo "$APP_ID is installed (binary, SDL: $want)"
+            echo "$APP_ID is installed (binary, SDL, library, script: $want)"
             exit 0
         fi
         i=$((i + 1)); sleep 1

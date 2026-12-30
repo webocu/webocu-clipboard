@@ -17,7 +17,9 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
     files. Copy reads `field.txt` and writes its first 2048 bytes (cut between characters) to
     `clip.txt`; Paste reads `clip.txt` and types it into the field as the keyboard types a letter.
 
-  The labels come from `labels.txt` in the app's data folder, which the app writes in its language.
+  The two labels follow the language the keyboard is set to (`langCode`, which LG's own
+  `LeftFunctionArea.qml` reads too): English, Russian, German, Spanish, French, Polish, Serbian or
+  Ukrainian, English for the others.
   Before anything is changed, the md5 of `RightFunctionArea.qml`, `NormalKeyboard.qml` and the
   keyboard's start script must be a set the change was tried on (`KNOWN` in `clipboard.sh`); on
   any other firmware the panel says "not supported". `make lg-check` tries the change on a TV's

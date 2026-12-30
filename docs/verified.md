@@ -3,7 +3,7 @@
 **In the desktop simulator** (`make shot`, unit tests): the panel with every keyboard state, without
 root, with a short, a long and an empty clipboard, in the dark and light themes and in Russian; the
 Settings window. `clipboard.sh` against a made-up tree under busybox sh and dash: the change and its
-anchors, a keyboard it was not made for, an anchor met twice or not at all, labels with quotes, a
+anchors, a keyboard it was not made for, an anchor met twice or not at all, the labels, a
 keyboard that does not start with the change, a refused mount, a half-made change, another tool's
 mount over the keyboard, Clear, Start with TV and its clean-up after an uninstall. The keyboard
 library against a fake libwayland (`tools/hook-test.sh`). `make lg-check` on the keyboard files of
@@ -18,6 +18,7 @@ files.
 
 **WebOCU Clipboard 0.1.0 on a webOS Hub:** Copy and Paste and Start with TV switched on from the
 panel; the keyboard came back with the buttons; text typed into a field of an SDL app copied and
-pasted back.
+pasted back; with the keyboard set to English the buttons read Copy and Paste; the buttons switched
+off (nothing left mounted) and on again while the keyboard was running.
 
 **Not yet on a TV:** Start with TV after a restart, password fields, LG's browser.

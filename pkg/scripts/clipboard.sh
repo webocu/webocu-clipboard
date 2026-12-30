@@ -55,7 +55,6 @@ INITD=${INITD:-/var/lib/webosbrew/init.d}
 LINK=$INITD/00_${SAFE}_autostart
 COPY=$DATA/clipboard.sh
 CLIP=$DATA/clip.txt
-LABELS=$DATA/labels.txt
 LOGF=$DATA/clipboard.log
 QML_DIR=${QML_DIR:-/usr/lib/maliit/plugins/qml}
 MALIIT_SH=${MALIIT_SH:-/lib/systemd/system/scripts/maliit-server.sh}
@@ -140,21 +139,14 @@ known() {
     done
 }
 
-# What the buttons say, from labels.txt (the app writes it in the TV's language): copy=..., paste=...
-# Quotes, backslashes and control characters go, so the text stays a QML string.
-label() { # key default
-    v=$(sed -n "s/^$1=//p" "$LABELS" 2>/dev/null | head -n 1 | tr -d '"\\\000-\037')
-    [ -n "$v" ] && echo "$v" || echo "$2"
-}
-
-# One of the two buttons: id, its signal's word, the label, the buttons left and right of it.
+# One of the two buttons: id, its signal's word, its label's index, the buttons left and right of it.
 button() {
     cat <<EOF
         ButtonBase {
             id: $1Button
             objectName: "$1Button"
             buttonStyle: root.buttonStyle
-            text: "$3"
+            text: root.clipLabel($3)
             fontSizeMode: Text.Fit
             onTtsService: root.ttsService(text)
             onReleased: click$2Button()
@@ -184,11 +176,26 @@ EOF
 write_snippets() {
     d=$WORK/snip
     mkdir -p "$d" || return 1
-    copy=$(label copy Copy)
-    paste=$(label paste Paste)
     cat >"$d/signals" <<'EOF'
     signal clickCopyButton()    // WebOCU Clipboard
     signal clickPasteButton()   // WebOCU Clipboard
+
+    // WebOCU Clipboard: Copy (0) and Paste (1) in the language the keyboard is set to, English for a
+    // language not here. langCode is main.qml's, read as LeftFunctionArea reads it.
+    function clipLabel(i) {
+        var labels = {
+            "en": ["Copy", "Paste"],
+            "ru": ["Копировать", "Вставить"],
+            "de": ["Kopieren", "Einfügen"],
+            "es": ["Copiar", "Pegar"],
+            "fr": ["Copier", "Coller"],
+            "pl": ["Kopiuj", "Wklej"],
+            "sr": ["Копирај", "Налепи"],
+            "uk": ["Копіювати", "Вставити"]
+        };
+        var lang = typeof langCode === "string" ? langCode.substring(0, 2) : "";
+        return (labels[lang] || labels["en"])[i];
+    }
 EOF
     cat >"$d/focusrow" <<'EOF'
     function setFocusInRow(item) {   // WebOCU Clipboard
@@ -206,9 +213,9 @@ EOF
 
 EOF
     {
-        button copy Copy "$copy" clearAllButton pasteButton
+        button copy Copy 0 clearAllButton pasteButton
         echo
-        button paste Paste "$paste" copyButton ""
+        button paste Paste 1 copyButton ""
         echo "        }"
         echo
     } >"$d/buttons"
@@ -348,8 +355,13 @@ restart_keyboard() {
     done
 }
 
+# The start script stays open while the keyboard runs (MaliitServer is its child) and umount finds
+# it busy: the keyboard stops first. The callers start it again.
 unmount_ours() {
-    mounted "$MALIIT_SH" && grep -qs CLIPKBD_DIR "$MALIIT_SH" && $UMOUNT "$MALIIT_SH"
+    if mounted "$MALIIT_SH" && grep -qs CLIPKBD_DIR "$MALIIT_SH"; then
+        $SYSTEMCTL stop maliit-server >/dev/null 2>&1
+        $UMOUNT "$MALIIT_SH"
+    fi
     mounted "$QML_DIR" && [ -e "$QML_DIR/$MARK" ] && $UMOUNT "$QML_DIR"
     :
 }
@@ -380,7 +392,7 @@ do_status() {
 buttons_on() {
     case $(buttons_state) in
     on) echo "ok already" && return 0 ;;
-    partial) unmount_ours ;;
+    partial) unmount_ours && restart_keyboard ;;
     foreign)
         log "buttons on: something else is mounted over the keyboard's files"
         echo "error foreign"

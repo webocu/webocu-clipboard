@@ -4,9 +4,10 @@
 # /proc/mounts and the keyboard's files. The keyboard's files are this test's own: only the lines
 # clipboard.sh looks for (anchors) in the same order as in LG's, no LG code. Stand-ins:
 #   mount --bind   puts the source over the target (the target is kept aside) and adds a line to $T/mounts
-#   umount         takes the top mount of a path out and puts back what was under it
-#   systemctl      writes down restarts; is-active answers "failed" while $T/nostart is there and the
-#                  start script in place has the library in it
+#   umount         takes the top mount of a path out and puts back what was under it; the start script
+#                  is busy while the keyboard runs, as on the TV
+#   systemctl      writes down stops and restarts; is-active answers "failed" while $T/nostart is
+#                  there and the start script in place has the library in it
 # The patched copies go through qmllint when the image has it (make lg-check does that on LG's files).
 # Runs in the build container.
 #
@@ -28,6 +29,7 @@ cp "$ROOT/pkg/scripts/clipboard.sh" "$APP/scripts/"
 printf '{\n  "id": "%s",\n  "type": "native",\n  "main": "webocu-clipboard"\n}\n' "$ID" >"$APP/appinfo.json"
 printf 'not an ELF\n' >"$APP/lib/libclipkbd.so"
 : >"$T/mounts"
+: >"$T/running"
 
 RFA=$QML/keyboard-common/RightFunctionArea.qml
 NKB=$QML/view-global/NormalKeyboard.qml
@@ -110,6 +112,7 @@ echo "mount \$3" >>"$T/calls.log"
 EOF
 cat >"$T/bin/umount" <<EOF
 #!/bin/sh
+[ "\$1" = "$SH" ] && [ -f "$T/running" ] && { echo "umount: \$1: target is busy" >&2; exit 32; }
 top=\$(awk -v m="\$1" '\$2 == m { top = NR } END { print top + 0 }' "$T/mounts")
 [ "\$top" -gt 0 ] || { echo "umount: \$1: not mounted" >&2; exit 1; }
 n=\$(awk -v t="\$top" 'NR == t { sub(/.*under=/, "", \$4); print \$4 }' "$T/mounts")
@@ -120,9 +123,12 @@ EOF
 cat >"$T/bin/systemctl" <<EOF
 #!/bin/sh
 case \$1 in
-restart) echo "restart \$2" >>"$T/calls.log" ;;
+stop) rm -f "$T/running"; echo "stop \$2" >>"$T/calls.log" ;;
+restart) : >"$T/running"; echo "restart \$2" >>"$T/calls.log" ;;
 is-active)
-    if [ -f "$T/nostart" ] && grep -qs libclipkbd "$SH"; then echo failed; else echo active; fi ;;
+    if [ -f "$T/nostart" ] && grep -qs libclipkbd "$SH"; then echo failed
+    elif [ -f "$T/running" ]; then echo active
+    else echo inactive; fi ;;
 esac
 EOF
 chmod 755 "$T"/bin/*
@@ -193,7 +199,8 @@ check "Clear all: right goes to Copy" "$(($(line 'KeyNavigation.right: copyButto
 check "Copy and Paste before navRow" "$(($(line 'id: copyButton' "$P_RFA") < $(line 'id: pasteButton' "$P_RFA"))) $(($(line 'id: pasteButton' "$P_RFA") < $(line 'id: navRow' "$P_RFA")))" "1 1"
 check "the row closed before navRow's Row" "$(sed -n "$(($(line 'id: navRow' "$P_RFA") - 3)),$(($(line 'id: navRow' "$P_RFA") - 1))p" "$P_RFA" | tr -d ' ' | tr '\n' '|')" "}||Row{|"
 check "the buttons let go" "$(count 'copyButton.state = "Focus";' "$P_RFA") $(count 'pasteButton.state = "Focus";' "$P_RFA")" "1 1"
-check "English labels without labels.txt" "$(count 'text: "Copy"' "$P_RFA") $(count 'text: "Paste"' "$P_RFA")" "1 1"
+check "the labels from the keyboard's language" "$(count 'text: root.clipLabel(0)' "$P_RFA") $(count 'text: root.clipLabel(1)' "$P_RFA")" "1 1"
+check "the labels: eight languages, Russian among them" "$(count '^ *"[a-z][a-z]": \[' "$P_RFA") $(count '"ru": \["Копировать", "Вставить"\]' "$P_RFA")" "8 1"
 check "clipCut before setFocusOut" "$(($(line 'function clipCut(s, max)' "$P_NKB") < $(line 'function setFocusOut()' "$P_NKB")))" "1"
 check "the handlers after Clear all's" "$(($(line 'clickCopyButton.connect' "$P_NKB") - $(line 'clickClearAllButton.connect' "$P_NKB")))" "1"
 check "Copy reads field.txt in WORK" "$(count "file://$WORK/field.txt" "$P_NKB")" "1"
@@ -205,14 +212,6 @@ check "the start script stays executable" "$([ -x "$P_SH" ] && echo yes)" "yes"
 check "the library copied" "$(cat "$WORK/libclipkbd.so")" "not an ELF"
 check "the originals untouched" "$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
 lint "qmllint: the patched copies" "$P_RFA" "$P_NKB"
-mkdir -p "$DATA"
-printf 'paste=Вставить "сюда" \\ 1\ncopy=Копировать\n' >"$DATA/labels.txt"
-run "$CLIP" prepare >/dev/null
-check "labels from labels.txt, quotes and backslashes out" "$(count 'text: "Копировать"' "$P_RFA") $(count 'text: "Вставить сюда  1"' "$P_RFA")" "1 1"
-printf 'copy=\n' >"$DATA/labels.txt"
-run "$CLIP" prepare >/dev/null
-check "an empty label: the English one" "$(count 'text: "Copy"' "$P_RFA")" "1"
-rm -r "$DATA"
 
 # ---- buttons on|off ----
 : >"$T/calls.log"
@@ -229,18 +228,21 @@ check "status while on" "$(run "$CLIP" status)" "$ON"
 echo 'typed text' >"$WORK/field.txt"
 echo 'kept' >"$DATA/clip.txt"
 check "buttons off" "$(run "$CLIP" buttons off)" "$OFF"
-check "off: both unmounted, then a restart" "$(tr '\n' '|' <"$T/calls.log")" "umount $SH|umount $QML|restart maliit-server|"
+check "off: the keyboard stopped, both unmounted, then started" "$(tr '\n' '|' <"$T/calls.log")" "stop maliit-server|umount $SH|umount $QML|restart maliit-server|"
 check "off: the keyboard's own files back" "$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
 check "off: field.txt emptied, the clipboard kept" "$(stat -c %s "$WORK/field.txt") $(cat "$DATA/clip.txt")" "0 kept"
 : >"$T/calls.log"
 check "buttons off again: nothing done" "$(run "$CLIP" buttons off) $(wc -l <"$T/calls.log" | tr -d ' ')" "$OFF 0"
 check "buttons with no on|off" "$(run "$CLIP" buttons)" "error usage: clipboard.sh buttons on|off"
 
-# a half-made change: put both in again
+# a half-made change (the start script left mounted): put both in again
 run "$CLIP" buttons on >/dev/null
-"$T/bin/umount" "$SH"
+check "the start script is busy while the keyboard runs" "$("$T/bin/umount" "$SH" 2>&1)" "umount: $SH: target is busy"
+"$T/bin/umount" "$QML"
 check "one mount of ours: partial" "$(run "$CLIP" status)" "ok buttons=partial boot=off supported=yes"
+: >"$T/calls.log"
 check "partial, then on" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "$ON 2"
+check "partial: out and started, then in" "$(tr '\n' '|' <"$T/calls.log")" "stop maliit-server|umount $SH|restart maliit-server|mount $QML|mount $SH|restart maliit-server|"
 run "$CLIP" buttons off >/dev/null
 
 # the keyboard does not start with the change: taken out again

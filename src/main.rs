@@ -107,15 +107,6 @@ fn parse_args(args: &[String]) -> Opts {
     o
 }
 
-/// The lines of labels.txt: what the keyboard's two buttons say, in the app's language
-/// (clipboard.sh reads it when it puts them in).
-fn labels_text() -> String {
-    [("copy", t("kbd.copy")), ("paste", t("kbd.paste"))]
-        .iter()
-        .map(|(k, v)| format!("{k}={}\n", v.replace('\n', " ")))
-        .collect()
-}
-
 /// Why a switch that is off may not go on (`on`: it is on, and may always go off): clipboard.sh's word
 /// for it.
 fn refusal(sw: Switches, on: bool) -> Option<&'static str> {
@@ -147,9 +138,6 @@ struct Main {
     start: Instant,
     prefs: Prefs,
     lang: &'static str,
-    /// labels.txt beside the settings (none in the simulator), and what it holds.
-    labels_path: Option<String>,
-    labels_now: String,
     /// clip.txt as last read, and its mark (mtime, length); when to look again.
     clip: Option<Clip>,
     clip_mark: Option<(SystemTime, u64)>,
@@ -182,22 +170,6 @@ impl Main {
         if lang != self.lang {
             self.lang = lang;
             self.ui.forget_texts();
-        }
-        self.write_labels();
-    }
-
-    /// labels.txt in the app's language, when it says something else. The keyboard's buttons take
-    /// it the next time they are put in.
-    fn write_labels(&mut self) {
-        let Some(path) = &self.labels_path else { return };
-        let text = labels_text();
-        if text == self.labels_now {
-            return;
-        }
-        let tmp = format!("{path}.new");
-        match std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, path)) {
-            Ok(()) => self.labels_now = text,
-            Err(e) => log!("{path}: {e}"),
         }
     }
 
@@ -827,7 +799,7 @@ fn main() {
     };
     if on_tv {
         // The data folder as the app's own (clipboard.sh, as root, would make it root's): the settings
-        // and labels.txt go there.
+        // go there.
         if let Err(e) = std::fs::create_dir_all(&ident.data) {
             log!("{}: {e}", ident.data);
         }
@@ -927,8 +899,6 @@ fn main() {
         start: Instant::now(),
         prefs,
         lang: "",
-        labels_path: on_tv.then(|| format!("{}/labels.txt", ident.data)),
-        labels_now: String::new(),
         clip: None,
         clip_mark: None,
         poll_at: 0.0,
@@ -945,9 +915,6 @@ fn main() {
         frames: 0,
     };
     m.ui.opacity = m.prefs.opacity();
-    if let Some(path) = &m.labels_path {
-        m.labels_now = std::fs::read_to_string(path).unwrap_or_default();
-    }
     // The clipboard, and clipboard.sh asked what the keyboard has.
     m.poll_clip();
     m.run_cmd(Cmd::Status);
@@ -1000,12 +967,5 @@ mod tests {
         assert!(o.noroot);
         assert_eq!((o.state.as_deref(), o.clip.as_deref()), (Some("foreign"), Some("long")));
         assert_eq!(o.shot, Some(("x.png".into(), args(&["D", "T500"]))));
-    }
-
-    #[test]
-    fn labels_lines() {
-        let text = labels_text();
-        assert_eq!(text.lines().collect::<Vec<_>>().len(), 2, "{text}");
-        assert!(text.starts_with("copy=") && text.contains("\npaste="), "{text}");
     }
 }

@@ -101,8 +101,8 @@ mod tests {
     #[test]
     fn lookups() {
         let col = |code| column(code);
-        assert_eq!(lookup("kbd.copy", col("en")), "Copy");
-        assert_eq!(lookup("kbd.paste", col("ru")), "Вставить");
+        assert_eq!(lookup("btn.clear", col("en")), "Clear the clipboard");
+        assert_eq!(lookup("tile.buttons", col("ru")), "Копирование и вставка");
         assert_eq!(lookup("no.such.key", col("ru")), "no.such.key");
         assert_eq!(lookup("lang.uk", col("de")), "Українська");
     }

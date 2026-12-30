@@ -17,5 +17,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   was tried on (webOS TV Lite 7.4, firmware 04.42.26); no part of LG's keyboard is shipped.
 - Start with TV: the buttons at every boot.
 - The panel: the clipboard's size and the start of its text, Clear, the keyboard's state.
-- The buttons' labels and the panel in English, Russian, German, Spanish, French, Polish, Serbian
-  and Ukrainian.
+- The panel in English, Russian, German, Spanish, French, Polish, Serbian and Ukrainian; the
+  buttons in the language the keyboard is set to (the same eight, English for the others).

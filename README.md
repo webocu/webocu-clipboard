@@ -4,6 +4,8 @@ Adds Copy and Paste to the on-screen keyboard of a webOS TV: copy the text of a 
 paste it into a field of another. A small panel shows what is in the clipboard and switches the
 buttons. Root is required.
 
+![Copy and Paste in the keyboard](docs/images/keyboard.png)
+
 ![The main panel](docs/images/panel.png)
 
 - [Install](docs/install.md)
