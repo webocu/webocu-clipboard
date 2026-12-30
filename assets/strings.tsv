@@ -1,0 +1,114 @@
+key	en	ru	de	es	fr	pl	sr	uk
+app.title	Clipboard	Буфер обмена	Zwischenablage	Portapapeles	Presse-papiers	Schowek	Остава	Буфер обміну
+state.on	On	Вкл.	Ein	Activado	Activé	Włączone	Укључено	Увімк.
+state.off	Off	Выкл.	Aus	Desactivado	Désactivé	Wyłączone	Искључено	Вимк.
+btn.settings	Settings	Настройки	Einstellungen	Ajustes	Paramètres	Ustawienia	Подешавања	Налаштування
+btn.clear	Clear the clipboard	Очистить буфер	Zwischenablage leeren	Vaciar el portapapeles	Vider le presse-papiers	Wyczyść schowek	Испразни оставу	Очистити буфер
+btn.quit	Close the app	Закрыть приложение	App schließen	Cerrar la aplicación	Fermer l'application	Zamknij aplikację	Затвори апликацију	Закрити застосунок
+tile.boot	Start with TV	Запуск вместе с ТВ	Mit dem TV starten	Iniciar con la TV	Démarrer avec la TV	Start z telewizorem	Покрени са ТВ-ом	Запуск разом із ТБ
+tile.buttons	Copy and Paste	Копирование и вставка	Kopieren und Einfügen	Copiar y pegar	Copier-coller	Kopiuj i wklej	Копирање и лепљење	Копіювання і вставлення
+kbd.copy	Copy	Копировать	Kopieren	Copiar	Copier	Kopiuj	Копирај	Копіювати
+kbd.paste	Paste	Вставить	Einfügen	Pegar	Coller	Wklej	Налепи	Вставити
+clip.checking	Checking the keyboard…	Проверка клавиатуры…	Tastatur wird geprüft…	Comprobando el teclado…	Vérification du clavier…	Sprawdzanie klawiatury…	Провера тастатуре…	Перевірка клавіатури…
+clip.on	Copy and Paste are on	Копирование и вставка включены	Kopieren und Einfügen sind an	Copiar y pegar activados	Copier-coller activé	Kopiowanie i wklejanie włączone	Копирање и лепљење су укључени	Копіювання і вставлення увімкнено
+clip.off	Copy and Paste are off	Копирование и вставка выключены	Kopieren und Einfügen sind aus	Copiar y pegar desactivados	Copier-coller désactivé	Kopiowanie i wklejanie wyłączone	Копирање и лепљење су искључени	Копіювання і вставлення вимкнено
+clip.unsupported	This TV's keyboard is not supported	Клавиатура этого ТВ не поддерживается	Die Tastatur dieses TVs wird nicht unterstützt	El teclado de esta TV no es compatible	Le clavier de cette TV n'est pas pris en charge	Klawiatura tego telewizora nie jest obsługiwana	Тастатура овог ТВ-а није подржана	Клавіатура цього ТБ не підтримується
+clip.foreign	The keyboard is changed by something else	Клавиатуру изменило что-то другое	Die Tastatur wurde anderweitig geändert	Otra cosa ha cambiado el teclado	Le clavier a été modifié par autre chose	Klawiaturę zmieniło coś innego	Тастатуру је изменило нешто друго	Клавіатуру змінило щось інше
+clip.noroot	Root is needed to change the keyboard	Чтобы изменить клавиатуру, нужен root	Root wird benötigt, um die Tastatur zu ändern	Se necesita root para cambiar el teclado	Root est nécessaire pour modifier le clavier	Do zmiany klawiatury potrzebny jest root	За измену тастатуре потребан је root	Щоб змінити клавіатуру, потрібен root
+clip.size	Clipboard: {n} B	Буфер: {n} Б	Zwischenablage: {n} B	Portapapeles: {n} B	Presse-papiers : {n} o	Schowek: {n} B	Остава: {n} B	Буфер: {n} Б
+clip.empty	The clipboard is empty	Буфер пуст	Die Zwischenablage ist leer	El portapapeles está vacío	Le presse-papiers est vide	Schowek jest pusty	Остава је празна	Буфер порожній
+clip.hint.on	Copy and Paste are next to the clear button of the on-screen keyboard: Copy takes the field's text (up to 2 KB), Paste types it into another field.	«Копировать» и «Вставить» — рядом с кнопкой очистки экранной клавиатуры: первая берёт текст поля (до 2 КБ), вторая вводит его в другое поле.	Kopieren und Einfügen stehen in der Bildschirmtastatur neben dem Löschen-Knopf: Kopieren nimmt den Text des Feldes (bis 2 KB), Einfügen tippt ihn in ein anderes Feld.	Copiar y Pegar están junto al botón de borrar del teclado en pantalla: Copiar toma el texto del campo (hasta 2 KB) y Pegar lo escribe en otro campo.	Copier et Coller sont à côté du bouton d'effacement du clavier à l'écran : Copier prend le texte du champ (2 Ko au plus), Coller le tape dans un autre champ.	Kopiuj i Wklej są obok przycisku czyszczenia w klawiaturze ekranowej: Kopiuj bierze tekst pola (do 2 KB), Wklej wpisuje go w inne pole.	Копирај и Налепи су поред дугмета за брисање у тастатури на екрану: Копирај узима текст поља (до 2 KB), Налепи га уписује у друго поље.	«Копіювати» і «Вставити» — поруч із кнопкою очищення екранної клавіатури: перша бере текст поля (до 2 КБ), друга вводить його в інше поле.
+clip.hint.off	Switch Copy and Paste on: two buttons appear in the TV's on-screen keyboard, in every app.	Включите копирование и вставку: в экранной клавиатуре ТВ появятся две кнопки, во всех приложениях.	Schalten Sie Kopieren und Einfügen ein: Die Bildschirmtastatur des TVs bekommt zwei Knöpfe, in jeder App.	Active Copiar y pegar: el teclado en pantalla de la TV tendrá dos botones, en todas las aplicaciones.	Activez le copier-coller : le clavier à l'écran de la TV aura deux boutons, dans toutes les applications.	Włącz kopiowanie i wklejanie: klawiatura ekranowa telewizora dostanie dwa przyciski, w każdej aplikacji.	Укључите копирање и лепљење: тастатура на екрану ТВ-а добиће два дугмета, у свим апликацијама.	Увімкніть копіювання і вставлення: в екранній клавіатурі ТБ з'являться дві кнопки, у всіх застосунках.
+clip.hint.unsupported	The app changes only keyboards it was tried on, and this TV's keyboard files are different.	Приложение меняет только клавиатуры, на которых его проверили, а файлы клавиатуры этого ТВ другие.	Die App ändert nur Tastaturen, an denen sie erprobt wurde, und die Tastaturdateien dieses TVs sind anders.	La aplicación solo cambia teclados en los que se ha probado, y los archivos del teclado de esta TV son distintos.	L'application ne modifie que les claviers sur lesquels elle a été essayée, et les fichiers du clavier de cette TV sont différents.	Aplikacja zmienia tylko klawiatury, na których ją sprawdzono, a pliki klawiatury tego telewizora są inne.	Апликација мења само тастатуре на којима је испробана, а датотеке тастатуре овог ТВ-а су другачије.	Застосунок змінює лише клавіатури, на яких його перевірено, а файли клавіатури цього ТБ інші.
+clip.hint.foreign	Another app or tool has changed the keyboard: turn that off first, or restart the TV.	Клавиатуру изменило другое приложение или инструмент: сначала выключите его или перезагрузите ТВ.	Eine andere App oder ein Werkzeug hat die Tastatur geändert: schalten Sie das zuerst aus oder starten Sie den TV neu.	Otra aplicación o herramienta ha cambiado el teclado: desactívela antes o reinicie la TV.	Une autre application ou un outil a modifié le clavier : désactivez-le d'abord, ou redémarrez la TV.	Klawiaturę zmieniła inna aplikacja lub narzędzie: najpierw je wyłącz albo uruchom telewizor ponownie.	Тастатуру је изменила друга апликација или алат: прво то искључите или поново покрените ТВ.	Клавіатуру змінив інший застосунок або інструмент: спершу вимкніть його або перезапустіть ТБ.
+clip.hint.noroot	The app changes the keyboard as root, through the Homebrew Channel.	Приложение меняет клавиатуру с правами root, через Homebrew Channel.	Die App ändert die Tastatur als root, über den Homebrew Channel.	La aplicación cambia el teclado como root, a través de Homebrew Channel.	L'application modifie le clavier en root, via le Homebrew Channel.	Aplikacja zmienia klawiaturę jako root, przez Homebrew Channel.	Апликација мења тастатуру као root, преко Homebrew Channel-а.	Застосунок змінює клавіатуру з правами root, через Homebrew Channel.
+toast.needRoot	Root privileges required	Требуются права root	Root-Rechte erforderlich	Se requieren privilegios de root	Privilèges root requis	Wymagane uprawnienia root	Потребне су root привилегије	Потрібні права root
+toast.failed	Request failed	Запрос не выполнен	Anfrage fehlgeschlagen	La petición falló	Requête échouée	Żądanie się nie udało	Захтев није успео	Запит не вдався
+toast.buttonsOn	Copy and Paste added to the keyboard	«Копировать» и «Вставить» добавлены в клавиатуру	Kopieren und Einfügen sind in der Tastatur	Copiar y Pegar añadidos al teclado	Copier et Coller ajoutés au clavier	Kopiuj i Wklej dodane do klawiatury	Копирај и Налепи додати у тастатуру	«Копіювати» і «Вставити» додано до клавіатури
+toast.buttonsOff	Copy and Paste removed from the keyboard	«Копировать» и «Вставить» убраны из клавиатуры	Kopieren und Einfügen aus der Tastatur entfernt	Copiar y Pegar quitados del teclado	Copier et Coller retirés du clavier	Kopiuj i Wklej usunięte z klawiatury	Копирај и Налепи уклоњени из тастатуре	«Копіювати» і «Вставити» прибрано з клавіатури
+toast.cleared	Clipboard cleared	Буфер очищен	Zwischenablage geleert	Portapapeles vaciado	Presse-papiers vidé	Schowek wyczyszczony	Остава испражњена	Буфер очищено
+toast.bootOn	Starts with the TV	Запускается вместе с ТВ	Startet mit dem TV	Se inicia con la TV	Démarre avec la TV	Uruchamia się z telewizorem	Покреће се са ТВ-ом	Запускається разом із ТБ
+toast.bootOff	Start with TV off	Запуск вместе с ТВ выключен	Start mit dem TV aus	Inicio con la TV desactivado	Démarrage avec la TV désactivé	Start z telewizorem wyłączony	Покретање са ТВ-ом искључено	Запуск разом із ТБ вимкнено
+toast.reset	Settings reset	Настройки сброшены	Einstellungen zurückgesetzt	Ajustes restablecidos	Réglages réinitialisés	Ustawienia wyzerowane	Подешавања враћена	Налаштування скинуто
+section.common	General	Общие	Allgemein	General	Général	Ogólne	Опште	Загальні
+section.common.short	General	Общие	Allgemein	General	Général	Ogólne	Опште	Загальні
+section.look	Appearance	Внешний вид	Darstellung	Apariencia	Apparence	Wygląd	Изглед	Вигляд
+section.look.short	Appearance	Вид	Darstellung	Apariencia	Apparence	Wygląd	Изглед	Вигляд
+section.about	About	О программе	Über	Acerca de	À propos	O programie	О програму	Про програму
+section.about.short	About	О программе	Über	Acerca de	À propos	O programie	О програму	Про програму
+section.about.sub	Version and author	Версия и автор	Version und Autor	Versión y autor	Version et auteur	Wersja i autor	Верзија и аутор	Версія та автор
+section.common.sub	Language and reset	Язык и сброс	Sprache und Zurücksetzen	Idioma y restablecimiento	Langue et réinitialisation	Język i reset	Језик и ресетовање	Мова і скидання
+section.look.sub	Theme, transparency, the panel coming and going	Тема, прозрачность, появление и закрытие панели	Design, Transparenz, Erscheinen und Schließen des Panels	Tema, transparencia, aparición y cierre del panel	Thème, transparence, apparition et fermeture du panneau	Motyw, przezroczystość, pojawianie się i zamykanie panelu	Тема, провидност, појављивање и затварање панела	Тема, прозорість, поява і закриття панелі
+app.language	Language	Язык интерфейса	Sprache	Idioma	Langue	Język	Језик	Мова
+app.language.hint	Language of WebOCU Clipboard; by default the TV's language	Язык WebOCU Clipboard; по умолчанию язык телевизора	Sprache von WebOCU Clipboard; als Vorgabe die Sprache des Fernsehers	Idioma de WebOCU Clipboard; por defecto, el idioma del televisor	Langue de WebOCU Clipboard ; par défaut, celle du téléviseur	Język WebOCU Clipboard; domyślnie język telewizora	Језик WebOCU Clipboard; подразумевано језик телевизора	Мова WebOCU Clipboard; типово мова телевізора
+app.darkMode	Dark mode	Тёмный режим	Dunkler Modus	Modo oscuro	Mode sombre	Tryb ciemny	Тамни режим	Темний режим
+app.darkMode.hint	Off — the light palette, on both contrast levels	Выключен — светлая палитра, в обычном и контрастном виде	Aus — die helle Palette, auf beiden Kontraststufen	Apagado — la paleta clara, en ambos niveles de contraste	Désactivé — la palette claire, aux deux niveaux de contraste	Wyłączony — jasna paleta, na obu poziomach kontrastu	Искључено — светла палета, на оба нивоа контраста	Вимкнено — світла палітра, на обох рівнях контрасту
+app.contrast	Contrast theme	Контрастная тема	Kontrastthema	Tema de contraste	Thème contrasté	Motyw kontrastowy	Контрастна тема	Контрастна тема
+app.contrast.hint	Plain black or plain white, selector in the accent colour	Чистый чёрный или белый, выделение цветом	Reines Schwarz oder reines Weiß, Auswahl in der Akzentfarbe	Negro puro o blanco puro, la selección en el color de acento	Noir pur ou blanc pur, la sélection dans la couleur d'accent	Czysta czerń albo czysta biel, zaznaczenie w kolorze akcentu	Чисто црна или чисто бела, избор у боји акцента	Чистий чорний або чистий білий, вибір у кольорі акценту
+app.accent	Accent colour	Цвет	Akzentfarbe	Color de acento	Couleur d'accent	Kolor akcentu	Боја акцента	Колір акценту
+app.accent.hint	Colour of the highlights: active section, switches, sliders	Цвет выделения: активный раздел, переключатели, ползунки	Farbe der Hervorhebungen: Abschnitt, Schalter, Regler	Color de las marcas: sección activa, interruptores, deslizadores	Couleur des marques : section active, interrupteurs, curseurs	Kolor wyróżnień: aktywna sekcja, przełączniki, suwaki	Боја ознака: активни одељак, прекидачи, клизачи	Колір позначок: активний розділ, перемикачі, повзунки
+app.transparency	Transparency	Прозрачность	Transparenz	Transparencia	Transparence	Przezroczystość	Провидност	Прозорість
+app.transparency.hint	How much of the picture shows through the panels; none at the left end	Сколько изображения просвечивает сквозь панели; слева — ничего	Wie viel Bild durch die Panels scheint; links — nichts	Cuánta imagen se ve a través de los paneles; a la izquierda, nada	Quelle part de l'image se voit à travers les panneaux ; à gauche, aucune	Ile obrazu prześwituje przez panele; po lewej — nic	Колико слике се види кроз плоче; лево — ништа	Скільки зображення видно крізь панелі; ліворуч — нічого
+app.effect	Entrance effect	Эффект появления	Einblendeffekt	Efecto de entrada	Effet d'entrée	Efekt pojawiania się	Ефекат појављивања	Ефект появи
+app.effect.hint	How the panel comes onto the screen	Как панель появляется на экране	Wie das Panel auf den Bildschirm kommt	Cómo aparece el panel en la pantalla	Comment le panneau apparaît à l'écran	Jak panel pojawia się na ekranie	Како се плоча појављује на екрану	Як панель з'являється на екрані
+app.autoHide	Close after	Закрывать через	Schließen nach	Cerrar tras	Fermer après	Zamknij po	Затвори након	Закривати через
+app.autoHide.hint	How long the panel waits for a key before the app closes; Settings stay open until closed	Сколько панель ждёт нажатия, прежде чем приложение закроется; Настройки не закрываются сами	Wie lange das Panel auf eine Taste wartet, bevor die App schließt; die Einstellungen bleiben offen	Cuánto espera el panel una tecla antes de cerrar la aplicación; los Ajustes siguen abiertos	Combien de temps le panneau attend une touche avant de fermer l’application ; les Réglages restent ouverts	Jak długo panel czeka na klawisz, zanim aplikacja się zamknie; Ustawienia nie zamykają się same	Колико панел чека тастер пре него што се апликација затвори; Подешавања остају отворена	Скільки панель чекає на натискання, перш ніж застосунок закриється; Налаштування не закриваються самі
+app.effect.edge	Slide from the left	Выезд слева	Von links gleiten	Desde la izquierda	Depuis la gauche	Wysuwanie z lewej	Клизање слева	Виїзд зліва
+app.effect.opposite	Slide from the right	Выезд справа	Von rechts gleiten	Desde la derecha	Depuis la droite	Wysuwanie z prawej	Клизање здесна	Виїзд справа
+app.effect.top	Slide from the top	Выезд сверху	Von oben gleiten	Deslizar desde arriba	Glisser depuis le haut	Wysuwanie z góry	Клизање одозго	Виїзд зверху
+app.effect.bottom	Slide from the bottom	Выезд снизу	Von unten gleiten	Deslizar desde abajo	Glisser depuis le bas	Wysuwanie z dołu	Клизање одоздо	Виїзд знизу
+app.effect.fade	Fade	Плавно	Einblenden	Fundido	Fondu	Zanikanie	Бледење	Плавно
+app.effect.pop	Pop	Увеличение	Aufpoppen	Aparecer	Zoom	Powiększenie	Увећање	Збільшення
+app.effect.none	None	Без эффекта	Keiner	Ninguno	Aucun	Brak	Без ефекта	Без ефекту
+app.reset	Reset app settings	Сбросить настройки	App-Einstellungen zurücksetzen	Restablecer los ajustes	Réinitialiser les réglages	Zeruj ustawienia aplikacji	Врати подешавања апликације	Скинути налаштування
+app.reset.hint	Back to the defaults; Copy and Paste and Start with TV stay as they are	Вернуть значения по умолчанию; копирование, вставка и запуск с ТВ не меняются	Zurück zu den Standardwerten; Kopieren/Einfügen und TV-Start bleiben	Volver a los valores predeterminados; copiar y pegar y el inicio con la TV no cambian	Retour aux valeurs par défaut ; le copier-coller et le démarrage avec la TV restent	Przywróć domyślne; kopiowanie, wklejanie i start z telewizorem pozostają	Враћање подразумеваних вредности; копирање, лепљење и покретање са ТВ-ом остају	Повернути типові значення; копіювання, вставлення і запуск з ТБ не змінюються
+app.confirmReset	Reset the settings of this app?	Сбросить настройки приложения?	Die Einstellungen dieser App zurücksetzen?	¿Restablecer los ajustes de esta aplicación?	Réinitialiser les réglages de cette application ?	Wyzerować ustawienia tej aplikacji?	Вратити подешавања ове апликације?	Скинути налаштування цього застосунку?
+dialog.cancel	Cancel	Отмена	Abbrechen	Cancelar	Annuler	Anuluj	Одустани	Скасувати
+dialog.confirm	Confirm	Подтвердить	Bestätigen	Confirmar	Confirmer	Potwierdź	Потврди	Підтвердити
+lang.auto	TV settings	Настройки ТВ	TV-Einstellungen	Ajustes del TV	Paramètres du téléviseur	Ustawienia telewizora	Подешавања ТВ-а	Налаштування ТВ
+lang.en	English	English	English	English	English	English	English	English
+lang.ru	Русский	Русский	Русский	Русский	Русский	Русский	Русский	Русский
+lang.de	Deutsch	Deutsch	Deutsch	Deutsch	Deutsch	Deutsch	Deutsch	Deutsch
+lang.es	Español	Español	Español	Español	Español	Español	Español	Español
+lang.fr	Français	Français	Français	Français	Français	Français	Français	Français
+lang.pl	Polski	Polski	Polski	Polski	Polski	Polski	Polski	Polski
+lang.sr	Српски	Српски	Српски	Српски	Српски	Српски	Српски	Српски
+lang.uk	Українська	Українська	Українська	Українська	Українська	Українська	Українська	Українська
+accent.red	Red	Красный	Rot	Rojo	Rouge	Czerwony	Црвена	Червоний
+accent.orange	Orange	Оранжевый	Orange	Naranja	Orange	Pomarańczowy	Наранџаста	Оранжевий
+accent.amber	Amber	Янтарный	Bernstein	Ámbar	Ambre	Bursztynowy	Ћилибарска	Бурштиновий
+accent.yellow	Yellow	Жёлтый	Gelb	Amarillo	Jaune	Żółty	Жута	Жовтий
+accent.lime	Lime	Лаймовый	Limette	Lima	Citron vert	Limonkowy	Лимета	Лаймовий
+accent.green	Green	Зелёный	Grün	Verde	Vert	Zielony	Зелена	Зелений
+accent.emerald	Emerald	Изумрудный	Smaragd	Esmeralda	Émeraude	Szmaragdowy	Смарагдна	Смарагдовий
+accent.teal	Teal	Бирюзовый	Blaugrün	Verde azulado	Bleu-vert	Morski	Тиркизна	Бірюзовий
+accent.cyan	Cyan	Голубой	Cyan	Cian	Cyan	Cyjan	Цијан	Циан
+accent.azure	Azure	Лазурный	Azur	Azur	Azur	Lazurowy	Азурна	Небесний
+accent.blue	Blue	Синий	Blau	Azul	Bleu	Niebieski	Плава	Синій
+accent.violet	Violet	Фиолетовый	Violett	Violeta	Violet	Fioletowy	Виолетна	Фіолетовий
+accent.purple	Purple	Сиреневый	Purpur	Púrpura	Pourpre	Purpurowy	Пурпурна	Пурпуровий
+accent.orchid	Orchid	Лиловый	Orchidee	Orquídea	Orchidée	Orchidea	Орхидеја	Орхідея
+accent.magenta	Magenta	Пурпурный	Magenta	Magenta	Magenta	Magenta	Магента	Маджента
+accent.pink	Pink	Розовый	Pink	Rosa	Rose	Różowy	Роза	Рожевий
+accent.gray	Grey	Серый	Grau	Gris	Gris	Szary	Сива	Сірий
+accent.silver	Silver	Серебряный	Silber	Plateado	Argent	Srebrny	Сребрна	Срібний
+accent.slate	Slate	Сланцевый	Schiefer	Pizarra	Ardoise	Łupkowy	Шкриљац	Сланцевий
+accent.white	White	Белый	Weiß	Blanco	Blanc	Biały	Бела	Білий
+accent.black	Black	Чёрный	Schwarz	Negro	Noir	Czarny	Црна	Чорний
+accent.crimson	Crimson	Малиновый	Karmesinrot	Carmesí	Cramoisi	Karmazynowy	Гримизна	Малиновий
+accent.gold	Gold	Золотой	Gold	Dorado	Or	Złoty	Златна	Золотий
+accent.mint	Mint	Мятный	Minze	Menta	Menthe	Miętowy	Мента	М'ятний
+accent.sky	Sky	Небесный	Himmelblau	Celeste	Ciel	Niebieski nieba	Небеска	Небесний
+accent.indigo	Indigo	Индиго	Indigo	Índigo	Indigo	Indygo	Индиго	Індиго
+accent.rose	Rose	Алый	Rose	Rosa oscuro	Rose foncé	Różany	Ружа	Червоно-рожевий
+accent.coral	Coral	Коралловый	Koralle	Coral	Corail	Koralowy	Корална	Кораловий
+hint.openSection	OK — open	OK — открыть	OK — öffnen	OK — abrir	OK — ouvrir	OK — otwórz	OK — отвори	OK — відкрити
+hint.pickOption	OK — select	OK — выбрать	OK — wählen	OK — elegir	OK — choisir	OK — wybierz	OK — изабери	OK — вибрати
+hint.changeValue	OK — change, ◀ — sections	OK — изменить, ◀ — разделы	OK — ändern, ◀ — Abschnitte	OK — cambiar, ◀ — secciones	OK — modifier, ◀ — sections	OK — zmień, ◀ — sekcje	OK — промени, ◀ — одељци	OK — змінити, ◀ — розділи
+hint.scroll	▲ ▼ — scroll	▲ ▼ — прокрутка	▲ ▼ — blättern	▲ ▼ — desplazar	▲ ▼ — défiler	▲ ▼ — przewijaj	▲ ▼ — померај	▲ ▼ — прокрутка
+hint.back	Back — go back	Back — назад	Back — zurück	Back — atrás	Back — retour	Back — wstecz	Back — назад	Back — назад
+info.app	Application	Приложение	Anwendung	Aplicación	Application	Aplikacja	Апликација	Застосунок
+info.version	Version	Версия	Version	Versión	Version	Wersja	Верзија	Версія
+unit.sec	{n} s	{n} с	{n} s	{n} s	{n} s	{n} s	{n} с	{n} с
+unit.off	Off	Откл.	Aus	No	Non	Wył.	Иск.	Вимк.
+unit.decimal	.	,	,	,	,	,	,	,

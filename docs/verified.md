@@ -1,0 +1,19 @@
+# Verified
+
+**In the desktop simulator** (`make shot`, unit tests): the panel with every keyboard state, without
+root, with a short, a long and an empty clipboard, in the dark and light themes and in Russian; the
+Settings window. `clipboard.sh` against a made-up tree under busybox sh and dash: the change and its
+anchors, a keyboard it was not made for, an anchor met twice or not at all, labels with quotes, a
+keyboard that does not start with the change, a refused mount, a half-made change, another tool's
+mount over the keyboard, Clear, Start with TV and its clean-up after an uninstall. The keyboard
+library against a fake libwayland (`tools/hook-test.sh`). `make lg-check` on the keyboard files of
+a webOS Hub (firmware 04.42.26): every anchor met, qmllint clean, the result the same as the change
+tried there by hand but for comments, paths and debug logging.
+
+**On a webOS Hub (webOS TV Lite 7.4, firmware 04.42.26)**, before this app, the same change made by
+hand: Paste types the clipboard into Lampa's search and into Pylon; Copy takes Lampa's field exactly
+(2048 bytes of Cyrillic, md5 checked; of a longer text its first 2048 bytes) and in Pylon what was
+typed, Backspace included; a second webOS Hub with the same firmware has byte-identical keyboard
+files.
+
+**Not yet on a TV:** the app itself, password fields, LG's browser.
