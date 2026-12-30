@@ -16,4 +16,8 @@ hand: Paste types the clipboard into Lampa's search and into Pylon; Copy takes L
 typed, Backspace included; a second webOS Hub with the same firmware has byte-identical keyboard
 files.
 
-**Not yet on a TV:** the app itself, password fields, LG's browser.
+**WebOCU Clipboard 0.1.0 on a webOS Hub:** Copy and Paste and Start with TV switched on from the
+panel; the keyboard came back with the buttons; text typed into a field of an SDL app copied and
+pasted back.
+
+**Not yet on a TV:** Start with TV after a restart, password fields, LG's browser.
