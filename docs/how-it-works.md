@@ -78,8 +78,11 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
 - **Start with TV** links a copy of `clipboard.sh` in the data folder as
   `/var/lib/webosbrew/init.d/00_webocu_clipboard_autostart` (no dot: BusyBox run-parts skips such
   names). At boot it waits in the background for the keyboard (up to 2 minutes), then puts the
-  buttons in. When the app is uninstalled, the copy removes the link and itself. After an update the
-  app's `status` call puts the new script in place of the old copy.
+  buttons in. When the app is uninstalled, the copy removes the link and itself.
+- **After an update** the keyboard still has the copies the old binary made, and the old service runs
+  on from memory. The service writes the md5 of its binary to `WORK/stamp`; the app's `status` call
+  at its start finds a different one there and switches the buttons off and on again (or starts the
+  service again when it runs alone), and puts the new script in place of the old copy.
 - **The window** is a full-screen transparent `_WEBOS_WINDOW_TYPE_OVERLAY` with the focus, drawn
   only when something changes. `tools/sdl-webos-clipboard.patch` is WebOCU Shades' patch of
   SDL-webOS (the shell surface's properties, the input region, the power state, the remote's

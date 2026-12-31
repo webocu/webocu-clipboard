@@ -26,6 +26,11 @@
 # buttons; status starts it again when it is gone. "web on" starts it alone (the app's QR corner), and
 # so does a TV start when the keyboard is not one the change was tried on.
 #
+# An update of the app replaces the binary, while the keyboard keeps the copies the old one made and
+# the old service runs on from memory. The service writes the md5 of the binary it is to WORK/stamp;
+# status (the app's start) finds another md5 there and puts the buttons in again, or starts the
+# service again.
+#
 # The init.d link follows the other webocu apps: run-parts skips names with a dot and files without
 # the x bit, so the link is 00_<id with _ for every other character>_autostart and points at a 755
 # copy of this script in the data folder; the copy runs the app's own script. When the app is gone
@@ -77,6 +82,7 @@ NKB=view-global/NormalKeyboard.qml
 MARK=.$APP_ID                           # in the QML copy: the mount is ours
 SERVE=$APP_DIR/webocu-clipboard         # the app's binary, which is the service as well
 PIDF=$WORK/web.pid
+STAMP=$WORK/stamp
 WEBLOG=$WORK/web.log
 
 # The data folder. The app makes it at its start; when root makes it first, the app (its own user)
@@ -188,6 +194,7 @@ web_start() {
     mkdir -p "$WORK" && chmod 700 "$WORK" || return 1
     "$SERVE" --serve --app "$APP_ID" --settings "$SETTINGS" >"$WEBLOG" 2>&1 </dev/null &
     echo $! >"$PIDF"
+    md5 "$SERVE" >"$STAMP"
     log "service: started (pid $!)"
 }
 
@@ -213,6 +220,16 @@ do_status() {
     if link_ours && [ "$(readlink -f "$SELF")" != "$(readlink -f "$COPY")" ] &&
         [ "$(cat "$SELF")" != "$(cat "$COPY" 2>/dev/null)" ]; then
         put_copy && log "status: the copy updated"
+    fi
+    if { web_running || [ "$(buttons_state)" = on ]; } && [ "$(cat "$STAMP" 2>/dev/null)" != "$(md5 "$SERVE")" ]; then
+        log "status: the app was updated"
+        if [ "$(buttons_state)" = on ]; then
+            buttons_off >/dev/null
+            log "status: $(buttons_on)"
+        else
+            web_stop
+            web_start
+        fi
     fi
     [ "$(buttons_state)" = on ] && web_start
     answer

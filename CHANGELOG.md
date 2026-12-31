@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Copy, QR and Paste in the keyboard are icons; the voice guide still says their names.
 - Settings → Phone → QR code position: Top is now called Center (the place is the same).
 
+### Fixed
+
+- After an update, the app's next start puts the keyboard's buttons in again and restarts the
+  service with the new version; before, the buttons had to be switched off and on.
+
 ## [0.2.1] - 2026-12-31
 
 ### Changed

@@ -36,4 +36,4 @@ build (the earlier service stopped, the new one on port 11011); a phone paired w
 sent several texts from one page; the panel's Clear. Then the buttons left of the space bar (with
 text labels, before the icons): the keyboard came up with them and QR was pressed from it.
 
-**Not yet on a TV:** the keyboard's icons, the QR corner, Start with TV after a restart, password fields, LG's browser.
+**Not yet on a TV:** the keyboard's icons, the QR corner, the update at the app's start, Start with TV after a restart, password fields, LG's browser.

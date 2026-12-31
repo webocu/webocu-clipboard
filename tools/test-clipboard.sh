@@ -193,6 +193,26 @@ check "web on: nothing mounted" "$(wc -l <"$T/mounts" | tr -d ' ')" "0"
 check "web off" "$(run "$CLIP" web off) $([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "$OFF none"
 check "web with no on|off" "$(run "$CLIP" web)" "error usage: clipboard.sh web on|off"
 
+# an update of the app: another binary, while the buttons are on, then while the service runs alone
+run "$CLIP" buttons on >/dev/null
+PID3=$(web_pid)
+check "the stamp: the binary's md5" "$(cat "$WORK/stamp")" "$(md5 "$APP/webocu-clipboard")"
+: >"$T/calls.log"
+check "status, the same binary: nothing done" "$(run "$CLIP" status) $(wc -l <"$T/calls.log" | tr -d ' ') $(web_pid)" "$ON 0 $PID3"
+echo "# a new build" >>"$APP/webocu-clipboard"
+: >"$T/calls.log"
+check "status after an update" "$(run "$CLIP" status)" "$ON"
+check "update: off, then on with new copies" "$(tr '\n' '|' <"$T/calls.log")" "stop maliit-server|umount $SH|umount $QML|restart maliit-server|mount $QML|mount $SH|restart maliit-server|"
+check "update: a new service, a new stamp" "$(serving "$PID3") $(serving "$(web_pid)") $(cat "$WORK/stamp")" "no yes $(md5 "$APP/webocu-clipboard")"
+check "update: in the log" "$(count 'status: the app was updated' "$DATA/clipboard.log")" "1"
+run "$CLIP" buttons off >/dev/null
+run "$CLIP" web on >/dev/null
+PID4=$(web_pid)
+echo "# another build" >>"$APP/webocu-clipboard"
+check "update, the service alone: started again" "$(run "$CLIP" status) $(serving "$PID4") $(serving "$(web_pid)")" "$OFF no yes"
+check "update, the service alone: nothing mounted" "$(wc -l <"$T/mounts" | tr -d ' ')" "0"
+run "$CLIP" web off >/dev/null
+
 # the binary is missing: no copies, nothing mounted
 mv "$APP/webocu-clipboard" "$T/app.bin"
 check "no binary: no buttons" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"

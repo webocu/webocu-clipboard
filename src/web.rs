@@ -187,11 +187,20 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
         host: None,
         settings: Some(settings.to_string()),
     };
-    let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, cfg.port)) {
-        Ok(l) => l,
-        Err(e) => {
-            log!("port {}: {e}", cfg.port);
-            return 1;
+    // The service before this one (clipboard.sh starts it again after an update) may still hold the
+    // port for a moment.
+    let mut tries = 0;
+    let listener = loop {
+        match TcpListener::bind((Ipv4Addr::UNSPECIFIED, cfg.port)) {
+            Ok(l) => break l,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => {
+                log!("port {}: {e}", cfg.port);
+                return 1;
+            }
         }
     };
     log!("serving on port {} for {app_id}: texts up to {} B", cfg.port, cfg.limit);
