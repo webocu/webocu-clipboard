@@ -1,106 +1,73 @@
 #!/usr/bin/env python3
-"""The app icons, stdlib only (make icons, in the build container).
+"""The app icons (make icons, in the build container, with Pillow).
 
-pkg/icon.png (80x80) and pkg/largeIcon.png (130x130), the sizes appinfo.json wants. The webocu
-apps' tile (the dark gradient in a box rounded at 0.22 of its side) with an amber clipboard: a sheet
-of paper with three lines of text on it, and the metal clip at the top.
+pkg/icon.png (80x80) and pkg/largeIcon.png (130x130), the sizes appinfo.json wants: the webocu tile
+assets/webocu_icon_455x455.png with an amber clipboard over its middle, as the other webocu apps put
+their emblem there. The clipboard is a board with a sheet of paper, three lines of text and the
+metal clip at the top, edged in the tile's grey so it stands off the yellow quadrant.
 """
 import os
-import struct
 import sys
-import zlib
+
+from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BG_TOP = (16, 24, 40)
-BG_BOTTOM = (8, 11, 18)
-BOARD_TOP = (255, 196, 64)
-BOARD_BOTTOM = (255, 122, 26)
-PAPER = (250, 246, 236)
-INK = (96, 100, 112)
-CLIP_TOP = (226, 230, 238)
-CLIP_BOTTOM = (150, 158, 172)
+TILE = os.path.join(ROOT, "assets", "webocu_icon_455x455.png")
+N = 455  # the clipboard's coordinates below are in the tile's pixels
+CENTRE, SCALE = 228, 0.92  # the gap between the quadrants, and the clipboard's size round it
 SS = 4  # supersampling for the edges
+EDGE = (64, 64, 64, 255)  # the tile's grey
+BOARD_TOP = (255, 200, 70)
+BOARD_BOTTOM = (255, 128, 28)
+PAPER = (250, 246, 236, 255)
+INK = (96, 100, 112, 255)
+CLIP = (214, 219, 228, 255)
+CLIP_SHADE = (170, 177, 190, 255)
+CLIP_RIM = (150, 158, 172, 255)
 
 
-def in_box(px, py, n, r):
-    cx = min(max(px, r), n - r)
-    cy = min(max(py, r), n - r)
-    return (px - cx) ** 2 + (py - cy) ** 2 <= r * r
+def box(x0, y0, x1, y1):
+    return [round((CENTRE + (v - CENTRE) * SCALE) * SS) for v in (x0, y0, x1, y1)]
 
 
-def mix(a, b, t):
-    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+def radius(r):
+    return r * SCALE * SS
 
 
-def in_rrect(x, y, x0, y0, x1, y1, r):
-    """(x, y) in the box from (x0, y0) to (x1, y1) rounded at r, all in fractions of the side."""
-    if not (x0 <= x <= x1 and y0 <= y <= y1):
-        return False
-    cx = min(max(x, x0 + r), x1 - r)
-    cy = min(max(y, y0 + r), y1 - r)
-    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
-
-
-def colour(px, py, n):
-    """The colour at a sample point, or None outside the tile."""
-    if not in_box(px, py, n, n * 0.22):
-        return None
-    bg = mix(BG_TOP, BG_BOTTOM, py / n)
-    x, y = px / n, py / n
-    # The clip, over the board's top edge, with its hole.
-    if in_rrect(x, y, 0.37, 0.13, 0.63, 0.28, 0.045):
-        if in_rrect(x, y, 0.45, 0.165, 0.55, 0.205, 0.02):
-            return bg
-        return mix(CLIP_TOP, CLIP_BOTTOM, (y - 0.13) / 0.15)
-    if not in_rrect(x, y, 0.22, 0.19, 0.78, 0.86, 0.075):
-        return bg
+def clipboard():
+    layer = Image.new("RGBA", (N * SS, N * SS))
+    d = ImageDraw.Draw(layer)
+    # The grey edge round the board and the clip.
+    d.rounded_rectangle(box(151, 145, 305, 325), radius(27), fill=EDGE)
+    d.rounded_rectangle(box(187, 129, 269, 179), radius(20), fill=EDGE)
+    # The board, amber from top to bottom.
+    x0, y0, x1, y1 = box(158, 152, 298, 318)
+    board = Image.new("RGBA", layer.size)
+    bd = ImageDraw.Draw(board)
+    for y in range(y0, y1 + 1):
+        t = (y - y0) / (y1 - y0)
+        bd.line([(x0, y), (x1, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(BOARD_TOP, BOARD_BOTTOM)))
+    mask = Image.new("L", layer.size)
+    ImageDraw.Draw(mask).rounded_rectangle([x0, y0, x1, y1], radius(20), fill=255)
+    layer.paste(board, (0, 0), mask)
     # The sheet, and its lines of text (the last one shorter).
-    if in_rrect(x, y, 0.30, 0.31, 0.70, 0.79, 0.035):
-        for top, right in ((0.42, 0.62), (0.52, 0.62), (0.62, 0.53)):
-            if in_rrect(x, y, 0.38, top, right, top + 0.045, 0.0225):
-                return INK
-        return PAPER
-    return mix(BOARD_TOP, BOARD_BOTTOM, (x + y - 0.41) / 1.23)
-
-
-def draw(size):
-    n = size * SS
-    rows = []
-    for y in range(size):
-        row = bytearray()
-        for x in range(size):
-            acc, cover = [0.0, 0.0, 0.0], 0
-            for sy in range(SS):
-                for sx in range(SS):
-                    c = colour(x * SS + sx + 0.5, y * SS + sy + 0.5, n)
-                    if c is not None:
-                        cover += 1
-                        for i in range(3):
-                            acc[i] += c[i]
-            if cover:
-                row += bytes(int(round(acc[i] / cover)) for i in range(3))
-                row.append(int(round(255 * cover / (SS * SS))))
-            else:
-                row += b"\0\0\0\0"
-        rows.append(bytes(row))
-    return rows
-
-
-def png(size, rows):
-    def chunk(kind, data):
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-
-    raw = b"".join(b"\0" + r for r in rows)
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    d.rounded_rectangle(box(173, 174, 283, 304), radius(9), fill=PAPER)
+    for top, right in ((200, 266), (225, 266), (250, 236)):
+        d.rounded_rectangle(box(190, top, right, top + 13), radius(6.5), fill=INK)
+    # The clip: lighter at the top, a rim, and its hole.
+    d.rounded_rectangle(box(194, 136, 262, 172), radius(13), fill=CLIP)
+    d.rectangle(box(196, 158, 260, 170), fill=CLIP_SHADE)
+    d.rounded_rectangle(box(194, 136, 262, 172), radius(13), outline=CLIP_RIM, width=2 * SS)
+    d.rounded_rectangle(box(216, 145, 240, 156), radius(5.5), fill=EDGE)
+    return layer.resize((N, N), Image.LANCZOS)
 
 
 def main():
+    icon = Image.open(TILE).convert("RGBA")
+    icon.alpha_composite(clipboard())
     for name, size in (("icon.png", 80), ("largeIcon.png", 130)):
         path = os.path.join(ROOT, "pkg", name)
-        with open(path, "wb") as f:
-            f.write(png(size, draw(size)))
+        icon.resize((size, size), Image.LANCZOS).save(path, optimize=True)
         print(path, size)
 
 
