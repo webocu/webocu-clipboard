@@ -33,7 +33,7 @@
 
 #define DEFAULT_DIR "/tmp/webocu.clipboard"
 #define LOG_MAX   (64 * 1024)
-#define SHADOW_MAX 8192                  /* bytes; Copy takes 2048 of them */
+#define SHADOW_MAX 8192                  /* bytes; the service keeps clipLimit (4096) of them */
 #define MAX_ARGS  20                     /* WL_CLOSURE_MAX_ARGS in libwayland */
 
 /* text_model / input_method content hints and purposes (Weston's text protocol, which webOS follows) */

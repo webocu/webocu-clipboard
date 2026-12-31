@@ -2,7 +2,10 @@
 //! as JSON in the app's data folder on the TV (/media/developer is writable from the Developer Mode
 //! jail and outlives a reinstall). The TV's language is the app's own bookkeeping, not an option.
 //! Copy/Paste and Start with TV are not settings either: scripts/clipboard.sh says what they are on
-//! the TV.
+//! the TV. The same file holds the service's settings (SERVICE): numbers edited by hand, not in the
+//! Settings window, read by the web service and the keyboard's change (keyboard.rs); and the phone's
+//! pairing: the code a phone types once and the key its browser keeps after, made by the app. The
+//! service reads them, and the Settings window's appPairing and appPhoneType, at every use.
 
 use crate::paint::Colour;
 use serde_json::{Map, Value};
@@ -44,6 +47,11 @@ pub const EFFECTS: &[&str] = &["edge", "opposite", "top", "bottom", "fade", "pop
 /// Appearance -> Close after, seconds without a key.
 pub const AUTO_HIDE: &[&str] = &["10", "20", "30", "60", "120", "300"];
 
+/// Phone -> Close the QR code after, seconds; off: when the phone has sent or the link has run out.
+pub const QR_CLOSE: &[&str] = &["off", "5", "10", "20", "30", "60"];
+/// Where the QR window's card is: near the top of the screen, in the middle, at the left or the right.
+pub const QR_PLACES: &[&str] = &["top", "left", "right"];
+
 /// Where Prefs::language keeps the TV's language it found.
 const TV_LANGUAGE: &str = "tvLanguage";
 
@@ -56,7 +64,39 @@ pub static OPTS: &[Opt] = &[
     opt!("appTransparency", "app.transparency", "app.transparency.hint", Slider(0, 70, 5, 0)),
     opt!("appEffect", "app.effect", "app.effect.hint", Choice(EFFECTS, "edge", "app.effect")),
     opt!("appAutoHide", "app.autoHide", "app.autoHide.hint", Choice(AUTO_HIDE, "60", "#sec")),
+    // Phone. appPairing and appPhoneType are read by the service at every use (web.rs).
+    opt!("appPairing", "app.pairing", "app.pairing.hint", Toggle(true)),
+    opt!("appPhoneType", "app.phoneType", "app.phoneType.hint", Toggle(true)),
+    opt!("appQrClose", "app.qrClose", "app.qrClose.hint", Choice(QR_CLOSE, "20", "#sec")),
+    opt!("appQrPlace", "app.qrPlace", "app.qrPlace.hint", Choice(QR_PLACES, "top", "app.qrPlace")),
 ];
+
+/// A setting of the service: its key, default and range.
+pub struct Num {
+    pub key: &'static str,
+    pub def: i64,
+    pub min: i64,
+    pub max: i64,
+}
+
+/// The service's settings. The app puts the defaults in for missing or bad values (fill_service), and
+/// a bad value is read as its default. clipLimit stops at 4096: Paste types the clipboard in one
+/// Wayland message.
+pub static SERVICE: &[Num] = &[
+    Num { key: "webPort", def: 11011, min: 11011, max: 65535 },
+    Num { key: "clipLimit", def: 4096, min: 1, max: 4096 },
+];
+
+/// The phone's pairing in the file: the code (six digits), the phone's key (16 random bytes,
+/// base64url, in the browser's cookie) and whether a QR card has shown the code yet. Not options:
+/// Settings shows the code, Reset keeps them.
+pub const PAIR_CODE: &str = "pairCode";
+pub const PHONE_KEY: &str = "phoneKey";
+pub const CODE_SHOWN: &str = "codeShown";
+
+fn service_num(key: &str) -> &'static Num {
+    SERVICE.iter().find(|n| n.key == key).unwrap_or_else(|| panic!("no service setting {key}"))
+}
 
 pub fn opt(key: &str) -> &'static Opt {
     OPTS.iter().find(|o| o.key == key).unwrap_or_else(|| panic!("no option {key}"))
@@ -241,7 +281,8 @@ impl Prefs {
         Prefs { path: None, ..self }
     }
 
-    /// Writes the file whole (a new file renamed over the old one).
+    /// Writes the file whole (a new file renamed over the old one), one key a line: it is edited by
+    /// hand too.
     pub fn save(&mut self) {
         self.dirty = false;
         let Some(path) = &self.path else { return };
@@ -249,7 +290,7 @@ impl Prefs {
             let _ = std::fs::create_dir_all(dir);
         }
         let tmp = format!("{path}.new");
-        let text = Value::Object(self.map.clone()).to_string();
+        let text = serde_json::to_string_pretty(&Value::Object(self.map.clone())).unwrap_or_default() + "\n";
         if let Err(e) = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)) {
             crate::log!("settings {path}: {e}");
         }
@@ -268,10 +309,86 @@ impl Prefs {
         }
     }
 
-    /// General -> Reset settings: everything back to the defaults.
+    /// General -> Reset settings: the app's settings back to the defaults; the service's and the
+    /// pairing stay.
     pub fn reset(&mut self) {
-        self.map.clear();
+        self.map.retain(|k, _| {
+            SERVICE.iter().any(|n| n.key == k) || [PAIR_CODE, PHONE_KEY, CODE_SHOWN].contains(&k.as_str())
+        });
         self.dirty = true;
+    }
+
+    /// The pairing code (six digits), "" when there is none yet.
+    pub fn pair_code(&self) -> &str {
+        let code = self.map.get(PAIR_CODE).and_then(Value::as_str).unwrap_or("");
+        if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
+            code
+        } else {
+            ""
+        }
+    }
+
+    /// The pairing code as people read it, "123-456"; "" when there is none yet.
+    pub fn pair_text(&self) -> String {
+        let code = self.pair_code();
+        if code.is_empty() {
+            String::new()
+        } else {
+            format!("{}-{}", &code[..3], &code[3..])
+        }
+    }
+
+    /// The pairing code for a QR card, the first time only (Settings shows it always): it is marked
+    /// shown, and Forget phones makes a new one, shown once again. None with pairing off.
+    pub fn code_once(&mut self) -> Option<String> {
+        let code = self.pair_text();
+        if !self.on("appPairing") || code.is_empty() || self.map.get(CODE_SHOWN) == Some(&Value::Bool(true)) {
+            return None;
+        }
+        self.set(CODE_SHOWN, true.into());
+        Some(code)
+    }
+
+    /// The phones' key, "" when there is none yet.
+    pub fn phone_key(&self) -> &str {
+        self.map.get(PHONE_KEY).and_then(Value::as_str).filter(|k| k.len() >= 22).unwrap_or("")
+    }
+
+    /// Forget phones: a new code and a new key, so every phone types the code again.
+    pub fn new_code(&mut self) {
+        let mut b = [0u8; 8];
+        match crate::web::random(&mut b).and_then(|_| crate::web::new_token()) {
+            Ok(key) => {
+                self.set(PAIR_CODE, format!("{:06}", u64::from_le_bytes(b) % 1_000_000).into());
+                self.set(PHONE_KEY, key.into());
+                self.remove(CODE_SHOWN);
+            }
+            Err(e) => crate::log!("no pairing code: {e}"),
+        }
+    }
+
+    /// A setting of the service: the stored whole number when it is in its range, else the default.
+    pub fn service(&self, key: &str) -> i64 {
+        let n = service_num(key);
+        self.map.get(key).and_then(Value::as_i64).filter(|v| (n.min..=n.max).contains(v)).unwrap_or(n.def)
+    }
+
+    /// The service's settings written down: a missing one, or one that is not a whole number in its
+    /// range, gets its default, so that the file shows what is used. The
+    /// pairing is made when it is missing.
+    pub fn fill_service(&mut self) {
+        for n in SERVICE {
+            if self.map.get(n.key).and_then(Value::as_i64) == Some(self.service(n.key)) {
+                continue;
+            }
+            if let Some(v) = self.map.get(n.key) {
+                crate::log!("settings: {} = {v} is not a whole number in {}..={}: {}", n.key, n.min, n.max, n.def);
+            }
+            self.set(n.key, n.def.into());
+        }
+        if self.pair_code().is_empty() || self.phone_key().is_empty() {
+            self.new_code();
+        }
     }
 
     /// The language to show: the chosen one, or for `auto` the TV's, asked once (`detect`) and kept
@@ -326,6 +443,11 @@ impl Prefs {
         self.choice("appAutoHide").parse::<f32>().unwrap_or(60.0) * 1000.0
     }
 
+    /// How long the QR code stays, seconds; 0: no time (Off).
+    pub fn qr_seconds(&self) -> f32 {
+        self.choice("appQrClose").parse::<f32>().unwrap_or(0.0)
+    }
+
     pub fn palette(&self) -> Palette {
         Palette::new(self.on("appDarkMode"), self.on("appContrast"), accent_rgb(self.choice("appAccent")))
     }
@@ -353,6 +475,9 @@ mod tests {
         assert_eq!((p.choice("appEffect"), p.auto_hide_ms()), ("edge", 60_000.0));
         p.set("appAutoHide", "10".into());
         assert_eq!(p.auto_hide_ms(), 10_000.0);
+        assert_eq!((p.qr_seconds(), p.on("appPairing"), p.on("appPhoneType")), (20.0, true, true));
+        p.set("appQrClose", "off".into());
+        assert_eq!(p.qr_seconds(), 0.0, "Off: no time");
         for o in OPTS {
             match o.kind {
                 Choice(values, def, _) => assert!(values.contains(&def), "{}", o.key),
@@ -410,5 +535,52 @@ mod tests {
         assert!(q.on("appDarkMode") && q.dirty);
         assert_eq!(q.choice("appAccent"), "amber");
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn service_settings() {
+        let mut p = Prefs::load(None);
+        assert_eq!((p.service("webPort"), p.service("clipLimit")), (11011, 4096));
+        assert_eq!((p.pair_code(), p.phone_key()), ("", ""), "no pairing yet");
+        p.fill_service();
+        assert!(p.dirty, "the defaults written down");
+        assert_eq!(p.map.get("webPort"), Some(&serde_json::json!(11011)));
+        let (code, key) = (p.pair_code().to_string(), p.phone_key().to_string());
+        assert!(code.len() == 6 && key.len() == 22, "a code and a key made: {code} {key}");
+        p.set("webPort", serde_json::json!(8765));
+        p.set("clipLimit", serde_json::json!(9000.5));
+        assert_eq!(p.service("webPort"), 11011, "below the range");
+        assert_eq!(p.service("clipLimit"), 4096, "not a whole number");
+        p.fill_service();
+        for (key, def) in [("webPort", 11011), ("clipLimit", 4096)] {
+            assert_eq!(p.map.get(key), Some(&serde_json::json!(def)), "{key}: the default in the file");
+        }
+        p.set("clipLimit", serde_json::json!(100));
+        p.dirty = false;
+        p.fill_service();
+        assert!(!p.dirty, "good values stay");
+        assert_eq!(p.pair_code(), code, "and the pairing");
+        p.new_code();
+        // A new code is the same as the old one once in a million: only the key is told apart.
+        assert!(p.phone_key() != key && p.pair_code().len() == 6, "Forget phones: a new key and code");
+        let code = p.pair_code().to_string();
+        let text = p.pair_text();
+        assert_eq!(text, format!("{}-{}", &code[..3], &code[3..]));
+        assert_eq!(p.code_once().as_deref(), Some(text.as_str()), "the first QR card shows the code");
+        assert_eq!(p.code_once(), None, "the next ones do not");
+        p.set("webPort", serde_json::json!(12000));
+        p.set("appAccent", "teal".into());
+        p.reset();
+        assert_eq!((p.service("webPort"), p.choice("appAccent")), (12000, "amber"), "Reset keeps the service's");
+        assert_eq!(p.code_once(), None, "and the pairing");
+        assert_eq!(p.pair_code(), code);
+        p.new_code();
+        assert!(p.code_once().is_some(), "a new code is shown once again");
+        p.new_code();
+        p.set("appPairing", false.into());
+        assert_eq!(p.code_once(), None, "pairing off: no code");
+        for n in SERVICE {
+            assert!(n.min <= n.def && n.def <= n.max, "{}", n.key);
+        }
     }
 }

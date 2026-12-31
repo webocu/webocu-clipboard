@@ -1,7 +1,7 @@
 //! The panel in the top-left corner, after LG's Quick Settings and webocu-shades': a header with the
-//! settings, clear and close buttons, a wide card with the clipboard (whether Copy and Paste are in
-//! the keyboard, how big the clipboard is, the start of its text), then two tiles: Copy and Paste and
-//! Start with TV, which clipboard.sh switches as root on the TV.
+//! settings, QR (a link for a phone, in a card over the screen), clear and close buttons, a wide card with the clipboard (whether Copy, QR and Paste are
+//! in the keyboard, how big the clipboard is, the start of its text), then two tiles: Copy and Paste
+//! and Start with TV, which clipboard.sh switches as root on the TV.
 //!
 //! The remote: the arrows move the focus, OK presses a button or switches a toggle, Back closes the
 //! app. The pointer: hovering moves the focus, a click is OK, a click beside the panel closes the app.
@@ -17,6 +17,7 @@ use crate::ui::{contains, rect, Ui, LAYOUT_H, LAYOUT_W, NO_TF, W400, W600, W700}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Item {
     Settings,
+    Qr,
     Clear,
     Quit,
     Buttons,
@@ -26,7 +27,7 @@ pub enum Item {
 use Item::*;
 
 /// The focus moves over these rows.
-const ROWS: &[&[Item]] = &[&[Settings, Clear, Quit], &[Buttons, Boot]];
+const ROWS: &[&[Item]] = &[&[Settings, Qr, Clear, Quit], &[Buttons, Boot]];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
@@ -46,6 +47,8 @@ pub enum Act {
     Moved,
     /// The Settings window.
     Settings,
+    /// A link for a phone, as a QR code.
+    Qr,
     /// The clipboard emptied.
     Clear,
     /// Copy and Paste, and Start with TV, asked to switch (through root: the app shows them switched
@@ -76,8 +79,10 @@ const FADE_MS: f32 = 200.0;
 /// What the panel shows of the TV.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct View<'a> {
-    /// clip.txt (None until it is read).
+    /// The clipboard (None until the service answered, or while it does not).
     pub clip: Option<&'a Clip>,
+    /// The service answers (None until asked).
+    pub web: Option<bool>,
     /// What clipboard.sh said of the keyboard and Start with TV (None until it answered).
     pub switches: Option<Switches>,
     /// root is to be had: None until clipboard.sh answered.
@@ -197,7 +202,7 @@ impl Panel {
             return Act::None;
         }
         self.col = col;
-        // The header's three buttons do not set the column the tiles go back to.
+        // The header's buttons do not set the column the tiles go back to.
         if self.row > 0 {
             self.col_mem = col;
         }
@@ -256,11 +261,15 @@ impl Panel {
         // The header: the name, a line on what the focused button does (else Copy and Paste), the
         // buttons.
         let (x, y) = (X0 + PAD, Y0 + PAD);
-        let buttons_w = 3.0 * HEAD_H + 2.0 * GAP;
-        let title = ui.ellipsize(&t("app.title"), 36.0, W700, inner - buttons_w - GAP);
-        ui.put(&title, 36.0, W700, x, y + 34.0, pal.text, alpha);
+        let buttons_w = 4.0 * HEAD_H + 3.0 * GAP;
+        let title_w = inner - buttons_w - GAP;
+        let title_px = [36.0, 32.0, 28.0].into_iter().find(|px| ui.measure(&t("app.title"), *px, W700) <= title_w);
+        let title_px = title_px.unwrap_or(28.0);
+        let title = ui.ellipsize(&t("app.title"), title_px, W700, title_w);
+        ui.put(&title, title_px, W700, x, y + 34.0, pal.text, alpha);
         let line = match focus {
             Settings => t("btn.settings"),
+            Qr => t("btn.qr"),
             Clear => t("btn.clear"),
             Quit => t("btn.quit"),
             _ => match v.switches {
@@ -271,15 +280,22 @@ impl Panel {
         tile_title(ui, &line, x, y + 60.0, inner - buttons_w - GAP, pal.dim, alpha);
         let quit = rect(X0 + W - PAD - HEAD_H, y, HEAD_H, HEAD_H);
         let clear = rect(quit.x - GAP - HEAD_H, y, HEAD_H, HEAD_H);
-        let settings = rect(clear.x - GAP - HEAD_H, y, HEAD_H, HEAD_H);
-        for (item, r) in [(Settings, settings), (Clear, clear), (Quit, quit)] {
+        let qr = rect(clear.x - GAP - HEAD_H, y, HEAD_H, HEAD_H);
+        let settings = rect(qr.x - GAP - HEAD_H, y, HEAD_H, HEAD_H);
+        for (item, r) in [(Settings, settings), (Qr, qr), (Clear, clear), (Quit, quit)] {
             ui.rrect(r, r.h / 2.0, 0.0, if focus == item { pal.tile_hot } else { pal.tile }, alpha);
             let (glyph, size) = match item {
                 Settings => ("app", 34.0),
+                Qr => ("qr", 32.0),
                 Clear => ("eraser", 32.0),
                 _ => ("x", 32.0),
             };
-            let live = item != Clear || v.clear_live();
+            // QR needs the service, which runs with the buttons; Clear, a clipboard with text.
+            let live = match item {
+                Qr => v.web == Some(true),
+                Clear => v.clear_live(),
+                _ => true,
+            };
             let g = rect(r.x + (r.w - size) / 2.0, r.y + (r.h - size) / 2.0, size, size);
             ui.glyph(glyph, g, if live { pal.text } else { pal.mute }, alpha);
             self.ring(ui, &pal, item, r, r.h / 2.0, alpha);
@@ -318,6 +334,8 @@ impl Panel {
         let size = match v.clip {
             Some(c) if !c.is_empty() => tf("clip.size", &[("n", &c.bytes.to_string())]),
             Some(_) => t("clip.empty"),
+            // The service runs with the buttons: off, there is no clipboard to tell of.
+            None if on && v.web == Some(false) => t("clip.noweb"),
             None => String::new(),
         };
         let size = ui.ellipsize(&size, 21.0, W400, tw);
@@ -386,6 +404,7 @@ impl Panel {
 fn activate(item: Item) -> Act {
     match item {
         Settings => Act::Settings,
+        Qr => Act::Qr,
         Clear => Act::Clear,
         Quit => Act::Quit,
         Buttons => Act::Buttons,
@@ -498,7 +517,8 @@ mod tests {
         assert_eq!(pn.key(Key::Right), Act::None, "the right end");
         assert_eq!(pn.key(Key::Down), Act::None, "the bottom");
         pn.key(Key::Up);
-        assert_eq!(pn.focus(), Clear, "the header's middle");
+        assert_eq!(pn.focus(), Qr, "the header, the same column");
+        pn.key(Key::Right);
         pn.key(Key::Right);
         assert_eq!(pn.focus(), Quit);
         pn.key(Key::Down);
@@ -514,6 +534,8 @@ mod tests {
         assert_eq!(pn.key(Key::Ok), Act::Boot);
         pn.open_on(0.0, Settings);
         assert_eq!(pn.key(Key::Ok), Act::Settings);
+        pn.key(Key::Right);
+        assert_eq!(pn.key(Key::Ok), Act::Qr);
         pn.key(Key::Right);
         assert_eq!(pn.key(Key::Ok), Act::Clear);
         pn.key(Key::Right);

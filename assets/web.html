@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>{{title}}</title>
+<style>
+:root {
+  --bg: #0b0e14; --panel1: rgba(16, 20, 28, .96); --panel2: rgba(10, 13, 19, .98);
+  --tile: rgba(255, 255, 255, .08); --text: #f2f5f9; --dim: #9aa4b4; --mute: #66707f;
+  --line: rgba(255, 255, 255, .08); --accent: #ffab00; --on-accent: #10141c; --bad: #ff8a80;
+  --good: #a5d6a7;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  display: flex; justify-content: center; padding: 24px 16px; color: var(--text);
+  background: radial-gradient(60% 40% at 20% 10%, rgba(255, 148, 42, .16), transparent),
+    radial-gradient(60% 40% at 90% 90%, rgba(74, 140, 214, .14), transparent), var(--bg);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+main {
+  width: 100%; max-width: 560px; align-self: flex-start; padding: 24px; border-radius: 28px;
+  background: linear-gradient(var(--panel1), var(--panel2)); border: 1px solid var(--line);
+}
+section { display: none; }
+.live section.live, .pair section.pair { display: block; }
+h1 { margin: 0 0 6px; font-size: 28px; font-weight: 700; line-height: 1.2; }
+.sub { margin: 0 0 20px; color: var(--dim); font-size: 15px; }
+textarea {
+  width: 100%; min-height: 180px; resize: vertical; padding: 16px; border: 2px solid transparent;
+  border-radius: 20px; outline: none; background: var(--tile); color: var(--text); font: inherit;
+}
+textarea:focus, input:focus { border-color: var(--text); }
+textarea::placeholder, input::placeholder { color: var(--mute); }
+input {
+  width: 100%; padding: 14px 16px; border: 2px solid transparent; border-radius: 20px; outline: none;
+  background: var(--tile); color: var(--text); font: 600 32px/1.2 ui-monospace, monospace;
+  letter-spacing: .12em; text-align: center;
+}
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bar { margin-top: 12px; }
+.count { color: var(--dim); font-size: 14px; }
+.count.over { color: var(--bad); }
+button {
+  padding: 14px 28px; border: 0; border-radius: 999px; cursor: pointer; font: 600 17px/1 system-ui,
+  -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; background: var(--accent); color: var(--on-accent);
+}
+button:disabled { opacity: .4; cursor: default; }
+button.quiet { padding: 10px 18px; font-size: 15px; background: var(--tile); color: var(--text); }
+.msg { min-height: 1.4em; margin: 12px 0 0; color: var(--bad); font-size: 15px; }
+.msg.good { color: var(--good); }
+.card { margin-top: 20px; padding: 18px 20px; border-radius: 24px; background: var(--tile); }
+.card h2 { margin: 0; color: var(--dim); font-size: 15px; font-weight: 400; }
+.card .row { margin-bottom: 8px; min-height: 38px; }
+pre {
+  max-height: 40vh; margin: 0; overflow: auto; font: inherit; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.empty pre { color: var(--mute); }
+.empty button { display: none; }
+</style>
+</head>
+<body class="{{state}}">
+<main data-limit="{{limit}}">
+  <section class="pair">
+    <h1>{{title}}</h1>
+    <p class="sub">{{pairLead}}</p>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000-000">
+    <div class="row bar"><span></span><button id="pair" disabled>{{pairButton}}</button></div>
+    <p id="pairMsg" class="msg" data-wrong="{{wrong}}" data-many="{{tooMany}}" data-failed="{{failed}}"></p>
+  </section>
+  <section class="live">
+    <h1>{{title}}</h1>
+    <p class="sub">{{lead}}</p>
+    <textarea id="text" placeholder="{{placeholder}}"></textarea>
+    <div class="row bar">
+      <span id="count" class="count" data-format="{{bytes}}"></span>
+      <button id="send" disabled>{{send}}</button>
+    </div>
+    <p id="msg" class="msg" data-sent="{{sent}}" data-failed="{{failed}}"></p>
+    <div id="card" class="card {{clipState}}">
+      <div class="row"><h2>{{onTv}}</h2><button id="copy" class="quiet" data-label="{{copy}}" data-done="{{copied}}">{{copy}}</button></div>
+      <pre id="clip">{{clip}}</pre>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function post(path, body) {
+    return fetch(path, {
+      method: 'POST', body: body, cache: 'no-store', credentials: 'same-origin',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    });
+  }
+  function say(el, name, good) {
+    el.textContent = name ? el.getAttribute('data-' + name) : '';
+    el.className = good ? 'msg good' : 'msg';
+  }
+
+  // The pairing code: six digits, a dash after the third. Right: the page again, now with the field.
+  var code = $('code'), pair = $('pair'), pairMsg = $('pairMsg');
+  function digits() { return code.value.replace(/\D/g, '').slice(0, 6); }
+  function retry(name) { say(pairMsg, name); pair.disabled = false; }
+  code.addEventListener('input', function () {
+    var d = digits();
+    code.value = d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d;
+    pair.disabled = d.length !== 6;
+    say(pairMsg, '');
+  });
+  code.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !pair.disabled) pair.click(); });
+  pair.addEventListener('click', function () {
+    pair.disabled = true;
+    post('/pair', digits()).then(function (r) {
+      if (r.ok || r.status === 404) location.reload();
+      else retry(r.status === 403 ? 'wrong' : r.status === 429 ? 'many' : 'failed');
+    }, function () { retry('failed'); });
+  });
+
+  // The text, sent as often as the phone likes. 401: the TV forgot its phones, so the code again.
+  var text = $('text'), send = $('send'), count = $('count'), msg = $('msg'), copy = $('copy');
+  var limit = +document.querySelector('main').getAttribute('data-limit');
+  function bytes(s) {
+    return window.TextEncoder ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length;
+  }
+  function update() {
+    var n = bytes(text.value);
+    count.textContent = count.getAttribute('data-format').replace('{n}', n).replace('{max}', limit);
+    count.className = n > limit ? 'count over' : 'count';
+    send.disabled = n === 0 || n > limit;
+  }
+  function failed() {
+    say(msg, 'failed');
+    update();
+  }
+  text.addEventListener('input', function () { say(msg, ''); update(); });
+  update();
+  send.addEventListener('click', function () {
+    var value = text.value;
+    send.disabled = true;
+    post('/', value).then(function (r) {
+      if (r.status === 401) return location.reload();
+      if (!r.ok) return failed();
+      text.value = '';
+      update();
+      say(msg, 'sent', true);
+      $('clip').textContent = value;
+      $('card').className = 'card full';
+      copy.textContent = copy.getAttribute('data-label');
+    }, failed);
+  });
+  // No navigator.clipboard over plain http: the text is selected and copied the old way.
+  copy.addEventListener('click', function () {
+    var range = document.createRange(), sel = window.getSelection();
+    range.selectNodeContents($('clip'));
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (ok) copy.textContent = copy.getAttribute('data-done');
+  });
+  (document.body.className === 'pair' ? code : text).focus();
+})();
+</script>
+</body>
+</html>

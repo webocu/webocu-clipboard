@@ -1,19 +1,27 @@
-//! WebOCU Clipboard: Copy and Paste in the on-screen keyboard of a webOS TV. The app changes LG's
-//! keyboard on the TV itself (scripts/clipboard.sh, as root through the Homebrew Channel): two buttons
-//! next to Clear all, and the app's library in the keyboard, which keeps the text of the field being
-//! typed in. Copy puts that text into clip.txt in the app's data folder, Paste types clip.txt into
-//! the field: between any two apps. The change lasts until the TV restarts, or comes back at every
-//! start.
+//! WebOCU Clipboard: Copy and Paste in the on-screen keyboard of a webOS TV, and text from a phone.
+//! The app changes LG's keyboard on the TV itself (scripts/clipboard.sh, as root through the Homebrew
+//! Channel): Copy, QR and Paste next to Clear all, and the app's library in the keyboard, which keeps
+//! the text of the field being typed in. The clipboard is held in memory by the app's service
+//! (`--serve`, web.rs), which clipboard.sh starts with the buttons: Copy gives it the field's text,
+//! Paste types what it holds into the field, QR shows a link (the QR window, `{"qr":true}`) to a page
+//! from which a phone sends a text, typed into the field at once. The change lasts until the TV
+//! restarts, or comes back at every start.
 //!
 //! The app is a small panel in the top-left corner, built as webocu-shades' (LG's Quick Settings): the
-//! clipboard, Copy and Paste, Start with TV, Clear, and ⚙ for the Settings window (language; theme,
-//! transparency, the panel's entrance and how long it stays). It opens at launch over whatever the TV
+//! clipboard, Copy and Paste, Start with TV, QR (the same QR code, its text into the clipboard),
+//! Clear, and ⚙ for the Settings window (language; theme, transparency, the panel's entrance and how
+//! long it stays; the QR code's link and how long it stays). It opens at launch over whatever the TV
 //! shows; Back, ✕, a click beside it or a while without a key close the app. A native webOS app (Rust
 //! and SDL2): one full-screen transparent overlay window.
 //!
-//!   webocu-clipboard [params-json]                                   on the TV
+//!   webocu-clipboard [params-json]                                   on the TV ({"qr":true}: the QR
+//!                                                                    window, else the panel)
+//!   webocu-clipboard --serve --app <id> --settings <settings.json>   the service (root, clipboard.sh)
+//!   webocu-clipboard --keyboard <qml dir> <maliit-server.sh> <work dir> <settings.json>
+//!                                                                    the keyboard's changed copies
+//!                                                                    (root, clipboard.sh)
 //!   webocu-clipboard --sim <fixtures|sample> [--noroot] [--state <on|off|unsupported|foreign>]
-//!       [--clip <text|long|empty>] [--prefs file.json]               simulator
+//!       [--clip <text|long|empty>] [--prefs file.json] [--qr <url>]  simulator
 //!   webocu-clipboard --sim ... --shot out.png [KEYS]                 one frame to a PNG
 
 // Drawing helpers take a position, a size, a colour and an opacity each: more than clippy's seven.
@@ -26,16 +34,19 @@ mod clip;
 mod compat;
 mod ease;
 mod ident;
+mod keyboard;
 mod luna;
 mod menu;
 mod paint;
 mod panel;
 mod prefs;
+mod qr;
 mod sdl;
 mod strings;
 mod text;
 mod tv;
 mod ui;
+mod web;
 
 use clip::Clip;
 use ident::Ident;
@@ -44,7 +55,7 @@ use panel::{Act, Key, Panel, View};
 use prefs::Prefs;
 use std::ffi::CString;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use strings::t;
 use tv::{Cmd, Fail, Msg, Source, Switches};
 use ui::{Dialog, Ui, LAYOUT_H, LAYOUT_W};
@@ -53,8 +64,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the first start waits for the TV's language (as the app, then as root); English after.
 const LOCALE_BUDGET: Duration = Duration::from_millis(1500);
 const SAVE_MS: f32 = 500.0;
-/// clip.txt is looked at this often (its mtime and length: the keyboard writes it at Copy).
+/// The service is asked for the clipboard this often (its version: Copy and the phone change it).
 const POLL_MS: f32 = 1000.0;
+/// ... and for the QR code's link this often while the code is up.
+const QR_POLL_MS: f32 = 200.0;
 /// The Settings window's background is baked on a worker this long after the start (after the
 /// panel's entrance), so ⚙ opens it at once.
 const PREBAKE_MS: f32 = 1500.0;
@@ -70,9 +83,16 @@ struct Opts {
     clip: Option<String>,
     shot: Option<(String, Vec<String>)>,
     prefs: Option<String>,
+    /// The QR window: the launch params' "qr", or the simulator's link (--qr).
+    qr: Option<String>,
+    serve: bool,
+    app: Option<String>,
+    settings: Option<String>,
+    /// --keyboard's four paths.
+    keyboard: Option<Vec<String>>,
 }
 
-/// The command line (the app manager passes the launch params as JSON, which the app has no use for).
+/// The command line. The app manager passes the launch params as JSON: {"qr":true} from the service.
 fn parse_args(args: &[String]) -> Opts {
     let mut o = Opts::default();
     let mut i = 0;
@@ -95,6 +115,29 @@ fn parse_args(args: &[String]) -> Opts {
             "--prefs" => {
                 o.prefs = next;
                 i += 1;
+            }
+            "--qr" => {
+                o.qr = next;
+                i += 1;
+            }
+            "--serve" => o.serve = true,
+            "--keyboard" => {
+                o.keyboard = Some(args[i + 1..].to_vec());
+                break;
+            }
+            "--app" => {
+                o.app = next;
+                i += 1;
+            }
+            "--settings" => {
+                o.settings = next;
+                i += 1;
+            }
+            p if p.starts_with('{') => {
+                let params: serde_json::Value = serde_json::from_str(p).unwrap_or_default();
+                if params.get("qr").is_some() {
+                    o.qr = Some(String::new());
+                }
             }
             "--shot" => {
                 o.shot = Some((next.unwrap_or_else(|| "shot.png".into()), args[(i + 2).min(args.len())..].to_vec()));
@@ -138,10 +181,11 @@ struct Main {
     start: Instant,
     prefs: Prefs,
     lang: &'static str,
-    /// clip.txt as last read, and its mark (mtime, length); when to look again.
+    /// The clipboard as last read, and its version; when to ask again; whether the service answers.
     clip: Option<Clip>,
-    clip_mark: Option<(SystemTime, u64)>,
+    clip_mark: Option<u64>,
     poll_at: f32,
+    web: Option<bool>,
     /// What clipboard.sh said of the keyboard and Start with TV, and whether root is to be had.
     switches: Option<Switches>,
     root: Option<bool>,
@@ -152,8 +196,14 @@ struct Main {
     pointer: (f32, f32),
     last_input: f32,
     save_at: Option<f32>,
-    /// General -> Reset settings asks here first; it has every key while it is up.
+    /// General -> Reset settings and Phone -> Forget phones ask here first; it has every key while it
+    /// is up. forget: it asks for Forget phones.
     dialog: Option<Dialog>,
+    forget: bool,
+    /// The QR button's code, over the screen until the phone has sent, its time is up or Back; when
+    /// to ask the service for its link again.
+    qr: Option<qr::Card>,
+    qr_poll_at: f32,
     quit: bool,
     dirty: bool,
     frames: u64,
@@ -200,7 +250,7 @@ impl Main {
         match cmd {
             Cmd::Buttons(_) => self.buttons_busy = true,
             Cmd::Boot(_) => self.boot_busy = true,
-            Cmd::Status | Cmd::Clear => {}
+            Cmd::Status => {}
         }
         self.spawn(move |s, tx| s.run(cmd, tx));
         self.dirty = true;
@@ -236,7 +286,7 @@ impl Main {
                 match cmd {
                     Cmd::Buttons(_) => self.buttons_busy = false,
                     Cmd::Boot(_) => self.boot_busy = false,
-                    Cmd::Status | Cmd::Clear => {}
+                    Cmd::Status => {}
                 }
                 match result {
                     Ok(sw) => {
@@ -254,7 +304,6 @@ impl Main {
                         let toast = match cmd {
                             Cmd::Buttons(on) => Some(if on { "toast.buttonsOn" } else { "toast.buttonsOff" }),
                             Cmd::Boot(on) => Some(if on { "toast.bootOn" } else { "toast.bootOff" }),
-                            Cmd::Clear => Some("toast.cleared"),
                             Cmd::Status => None,
                         };
                         if let Some(key) = toast {
@@ -284,20 +333,35 @@ impl Main {
         }
     }
 
-    /// clip.txt again, if it changed.
+    /// The clipboard again from the service, if it changed.
     fn poll_clip(&mut self) {
         self.poll_at = self.now() + POLL_MS;
-        if let Some((mark, clip)) = self.source.clip(self.clip_mark) {
-            self.clip_mark = Some(mark);
-            if self.clip.as_ref() != Some(&clip) {
-                log!("clipboard: {} bytes", clip.bytes);
-                self.clip = Some(clip);
-                self.dirty = true;
+        match self.source.clip(self.clip_mark) {
+            Ok(changed) => {
+                if self.web != Some(true) {
+                    self.web = Some(true);
+                    self.dirty = true;
+                }
+                if let Some((mark, clip)) = changed {
+                    self.clip_mark = Some(mark);
+                    if self.clip.as_ref() != Some(&clip) {
+                        log!("clipboard: {} bytes", clip.bytes);
+                        self.clip = Some(clip);
+                        self.dirty = true;
+                    }
+                }
+            }
+            Err(e) => {
+                if self.web != Some(false) {
+                    log!("the service: {e}");
+                    (self.web, self.clip, self.clip_mark) = (Some(false), None, None);
+                    self.dirty = true;
+                }
             }
         }
     }
 
-    /// Clear: clip.txt emptied by the app, or by root when the app may not.
+    /// Clear: the service empties the clipboard.
     fn clear(&mut self) {
         if !self.clip.as_ref().is_some_and(|c| !c.is_empty()) {
             return;
@@ -309,10 +373,37 @@ impl Main {
                 self.poll_clip();
             }
             Err(e) => {
-                log!("clear: {e}; as root");
-                self.run_cmd(Cmd::Clear);
+                log!("clear: {e}");
+                self.ui.toast(&t("toast.failed"), self.now());
             }
         }
+        self.dirty = true;
+    }
+
+    /// QR: a QR code from the service (asked for on a worker), and the card at once, which shows its
+    /// address when it comes; the pairing code on it the first time. The service runs with the buttons.
+    fn open_qr(&mut self) {
+        if self.web != Some(true) {
+            self.ui.toast(&t("toast.qrOff"), self.now());
+            self.dirty = true;
+            return;
+        }
+        log!("qr");
+        self.spawn(|s, _| s.qr());
+        let now = self.now();
+        let pair = self.prefs.code_once();
+        self.schedule_save();
+        self.qr = Some(qr::Card::new(qr::Link::Gone, now, self.prefs.qr_seconds(), "qr.hint.clip", pair, "top"));
+        self.qr_poll_at = now + QR_POLL_MS;
+        self.dirty = true;
+    }
+
+    /// The code goes: the panel again, with the text the phone may have sent.
+    fn close_qr(&mut self, why: &str) {
+        log!("qr: closed ({why})");
+        self.qr = None;
+        self.last_input = self.now();
+        self.poll_clip();
         self.dirty = true;
     }
 
@@ -366,10 +457,11 @@ impl Main {
                 self.dirty = true;
             }
             Out::Leave => self.quit("a click beside Settings"),
-            Out::Reset => {
+            Out::Reset | Out::NewCode => {
+                self.forget = out == Out::NewCode;
                 self.ui.dialog_btns = None;
                 self.dialog = Some(Dialog {
-                    text: t("app.confirmReset"),
+                    text: t(if self.forget { "app.confirmNewCode" } else { "app.confirmReset" }),
                     confirm: t("dialog.confirm"),
                     on_confirm: false,
                     opened: self.now(),
@@ -396,6 +488,7 @@ impl Main {
             Act::None => {}
             Act::Moved => self.dirty = true,
             Act::Settings => self.open_menu(),
+            Act::Qr => self.open_qr(),
             // On: only a keyboard the change was tried on, and nobody else's change over it. Off: always.
             Act::Buttons => {
                 if let Some(sw) = self.can_switch(self.buttons_busy) {
@@ -454,6 +547,12 @@ impl Main {
         if self.dialog.is_some() {
             return self.dialog_key(k);
         }
+        if self.qr.is_some() {
+            if matches!(k, Key::Ok | Key::Back) {
+                self.close_qr("the user");
+            }
+            return;
+        }
         if self.menu_open {
             let mk = match k {
                 Key::Up => MKey::Up,
@@ -481,7 +580,7 @@ impl Main {
                 let yes = d.on_confirm;
                 self.dialog = None;
                 if yes {
-                    self.reset();
+                    self.confirmed();
                 }
             }
             Key::Back => self.dialog = None,
@@ -490,13 +589,21 @@ impl Main {
         self.dirty = true;
     }
 
-    /// General -> Reset settings, confirmed: the defaults, applied at once. The TV keeps Copy and
-    /// Paste and Start with TV.
-    fn reset(&mut self) {
-        log!("settings reset");
-        self.prefs.reset();
-        self.apply_prefs();
-        self.ui.toast(&t("toast.reset"), self.now());
+    /// The dialog confirmed. General -> Reset settings: the defaults, applied at once (the TV keeps
+    /// Copy and Paste and Start with TV). Phone -> Forget phones: a new pairing code and key.
+    fn confirmed(&mut self) {
+        if self.forget {
+            log!("phones forgotten");
+            self.prefs.new_code();
+            self.schedule_save();
+            self.ui.toast(&t("toast.newCode"), self.now());
+            self.dirty = true;
+        } else {
+            log!("settings reset");
+            self.prefs.reset();
+            self.apply_prefs();
+            self.ui.toast(&t("toast.reset"), self.now());
+        }
     }
 
     fn pointer_moved(&mut self, x: i32, y: i32) {
@@ -504,6 +611,9 @@ impl Main {
         self.pointer = (x, y);
         let now = self.now();
         self.last_input = now;
+        if self.qr.is_some() {
+            return;
+        }
         if let Some(d) = &mut self.dialog {
             if let Some(yes) = self.ui.dialog_hit(x, y) {
                 if d.on_confirm != yes {
@@ -525,12 +635,15 @@ impl Main {
         self.pointer = (x, y);
         let now = self.now();
         self.last_input = now;
+        if self.qr.is_some() {
+            return self.close_qr("a click");
+        }
         if self.dialog.is_some() {
             // A click on a button takes it; beside them it cancels.
             let yes = self.ui.dialog_hit(x, y);
             self.dialog = None;
             if yes == Some(true) {
-                self.reset();
+                self.confirmed();
             }
             self.dirty = true;
         } else if self.menu_open {
@@ -603,12 +716,17 @@ impl Main {
         } else {
             let view = View {
                 clip: self.clip.as_ref(),
+                web: self.web,
                 switches: self.switches,
                 root: self.root,
                 buttons_busy: self.buttons_busy,
                 boot_busy: self.boot_busy,
             };
             self.panel.draw(&mut self.ui, &self.prefs, now, view);
+        }
+        if let Some(card) = &mut self.qr {
+            self.ui.opacity = 1.0;
+            card.draw(&mut self.ui, now, self.panel.right());
         }
         if let Some(d) = &self.dialog {
             self.ui.opacity = 1.0;
@@ -632,13 +750,15 @@ impl Main {
     fn animating(&self, now: f32) -> bool {
         let opening = if self.menu_open { self.menu.animating(now) } else { self.panel.animating(now) };
         let asking = self.dialog.as_ref().is_some_and(|d| now - d.opened < 160.0);
-        opening || asking || self.ui.toast_animating(now)
+        let qr = self.qr.as_ref().is_some_and(|c| c.animating(now));
+        opening || asking || qr || self.ui.toast_animating(now)
     }
 
-    /// When the app closes for want of a key (Appearance -> Close after). The Settings window and
-    /// the dialog stay until they are closed.
+    /// When the app closes for want of a key (Appearance -> Close after). The Settings window, the
+    /// dialog and the QR code stay until they are closed.
     fn idle_at(&self) -> Option<f32> {
-        (!self.menu_open && self.dialog.is_none()).then_some(self.last_input + self.prefs.auto_hide_ms())
+        let open = self.menu_open || self.dialog.is_some() || self.qr.is_some();
+        (!open).then_some(self.last_input + self.prefs.auto_hide_ms())
     }
 
     fn timers(&mut self, now: f32) {
@@ -654,6 +774,17 @@ impl Main {
         }
         if self.prebake_at.is_some_and(|t| now >= t) {
             self.prebake();
+        }
+        if self.qr.is_some() && now >= self.qr_poll_at {
+            self.qr_poll_at = now + QR_POLL_MS;
+            let link = self.source.qr_url();
+            if self.qr.as_mut().is_some_and(|c| !c.update(link, now)) {
+                self.close_qr("the link is used or gone");
+            }
+            self.dirty = true;
+        }
+        if self.qr.as_ref().is_some_and(|c| c.left(now) <= 0.0) {
+            self.close_qr("time");
         }
         if self.ui.toast_due().is_some_and(|t| now >= t) {
             self.dirty = true;
@@ -677,7 +808,9 @@ impl Main {
             }
             // Idle: sleep until an event, a worker's answer or the next timer.
             let mut wait = self.poll_at - now;
-            for at in [self.idle_at(), self.save_at, self.ui.toast_due(), self.prebake_at].into_iter().flatten() {
+            let qr_at = self.qr.as_ref().map(|_| self.qr_poll_at);
+            for at in [self.idle_at(), self.save_at, self.ui.toast_due(), self.prebake_at, qr_at].into_iter().flatten()
+            {
                 wait = wait.min(at - now);
             }
             if unsafe { sdl::SDL_WaitEventTimeout(&mut e, wait.clamp(10.0, POLL_MS) as i32) } != 0 {
@@ -758,28 +891,72 @@ impl Main {
         self.last_input = end;
         let now = self.now();
         self.draw(now);
-        let (w, h) = (LAYOUT_W as i32, LAYOUT_H as i32);
-        let mut img = paint::Rgba::new(w, h);
-        let px = img.px.as_mut_ptr() as *mut _;
-        if unsafe { sdl::SDL_RenderReadPixels(self.ren, std::ptr::null(), sdl::PIXELFORMAT_RGBA32, px, w * 4) } != 0 {
-            log!("read pixels: {}", sdl::error());
-            std::process::exit(1);
-        }
-        for p in img.px.chunks_mut(4) {
-            p[3] = 255;
-        }
-        match paint::encode_png(&img).map(|b| std::fs::write(out, b)) {
-            Ok(Ok(())) => log!("wrote {out}"),
-            Ok(Err(e)) => log!("{out}: {e}"),
-            Err(e) => log!("{out}: {e}"),
-        }
+        save_png(self.ren, out);
     }
+}
+
+/// What the renderer holds, opaque, as a PNG (the screenshots).
+fn save_png(ren: *mut sdl::Renderer, out: &str) {
+    let (w, h) = (LAYOUT_W as i32, LAYOUT_H as i32);
+    let mut img = paint::Rgba::new(w, h);
+    let px = img.px.as_mut_ptr() as *mut _;
+    if unsafe { sdl::SDL_RenderReadPixels(ren, std::ptr::null(), sdl::PIXELFORMAT_RGBA32, px, w * 4) } != 0 {
+        log!("read pixels: {}", sdl::error());
+        std::process::exit(1);
+    }
+    for p in img.px.chunks_mut(4) {
+        p[3] = 255;
+    }
+    match paint::encode_png(&img).map(|b| std::fs::write(out, b)) {
+        Ok(Ok(())) => log!("wrote {out}"),
+        Ok(Err(e)) => log!("{out}: {e}"),
+        Err(e) => log!("{out}: {e}"),
+    }
+}
+
+/// The QR window until it closes (`--shot`: one frame of it, 3 s into its time, over the simulator's
+/// picture with a band where the keyboard is). `pair`: the pairing code, the first time.
+fn run_qr(ui: &mut Ui, ren: *mut sdl::Renderer, prefs: &Prefs, opts: &Opts, source: &Source, pair: Option<String>) {
+    let seconds = prefs.qr_seconds();
+    let hint = if prefs.on("appPhoneType") { "qr.hint" } else { "qr.hint.clip" };
+    let place = prefs.choice("appQrPlace");
+    let sim_url = opts.qr.clone().filter(|u| !u.is_empty() && source.is_sim());
+    if let Some((out, _)) = &opts.shot {
+        let link = sim_url.map_or(qr::Link::Offline, qr::Link::Url);
+        let mut card = qr::Card::new(link, -1000.0, seconds, hint, pair, place);
+        ui.clear([0, 0, 0, 255]);
+        ui.draw_backdrop();
+        ui.fill(ui::rect(0.0, qr::KEYBOARD_TOP, LAYOUT_W, LAYOUT_H - qr::KEYBOARD_TOP), [0x3b, 0x3f, 0x44, 255], 1.0);
+        card.draw(ui, 3000.0, 0.0);
+        save_png(ren, out);
+        return;
+    }
+    qr::run(ui, ren, seconds, hint, pair, place, || match &sim_url {
+        Some(url) => qr::Link::Url(url.clone()),
+        None => source.qr_url(),
+    });
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opts = parse_args(&args);
+    if opts.serve {
+        // The service: no window, no SDL. Its log is its stderr (clipboard.sh sends it to a file).
+        let (Some(app), Some(settings)) = (&opts.app, &opts.settings) else {
+            eprintln!("usage: webocu-clipboard --serve --app <id> --settings <settings.json>");
+            std::process::exit(2);
+        };
+        std::process::exit(web::main(app, settings));
+    }
+    if let Some(k) = &opts.keyboard {
+        let [qml, start, work, settings] = k.as_slice() else {
+            eprintln!("usage: webocu-clipboard --keyboard <qml dir> <maliit-server.sh> <work dir> <settings.json>");
+            std::process::exit(2);
+        };
+        std::process::exit(keyboard::main(qml, start, work, settings));
+    }
     let on_tv = opts.sim.is_none();
+    let qr_mode = opts.qr.is_some();
     let shot = opts.shot.is_some();
     let ident = if on_tv { Ident::on_tv() } else { Ident::new(ident::DEFAULT_ID.into(), ident::exe_dir()) };
     if on_tv {
@@ -787,16 +964,6 @@ fn main() {
     }
     log!("WebOCU Clipboard {VERSION} as {} pid {} args {args:?}", ident.id, std::process::id());
 
-    let source = match on_tv {
-        true => Source::Tv {
-            root_dir: ident.root_dir.clone(),
-            jail_dir: ident.jail_dir.clone(),
-            clip: format!("{}/clip.txt", ident.data),
-        },
-        false => {
-            Source::sim(!opts.noroot, opts.state.as_deref().unwrap_or("on"), opts.clip.as_deref().unwrap_or("text"))
-        }
-    };
     if on_tv {
         // The data folder as the app's own (clipboard.sh, as root, would make it root's): the settings
         // go there.
@@ -812,20 +979,49 @@ fn main() {
         }
     }
     let mut prefs = Prefs::load(if on_tv { Some(ident.prefs.clone()) } else { opts.prefs.clone() });
-    if shot {
+    let mut pair = None;
+    if shot || qr_mode {
+        // The QR window reads the settings and leaves them to the panel, but for the mark that it has
+        // shown the pairing code.
+        pair = prefs.code_once();
+        if !shot && prefs.dirty {
+            prefs.save();
+        }
         prefs = prefs.without_file();
+    } else {
+        // The service's settings and the pairing in the file, to be seen and edited there.
+        prefs.fill_service();
+        if prefs.dirty {
+            prefs.save();
+        }
     }
+    let source = match on_tv {
+        true => Source::Tv {
+            root_dir: ident.root_dir.clone(),
+            jail_dir: ident.jail_dir.clone(),
+            port: prefs.service("webPort") as u16,
+        },
+        false => {
+            Source::sim(!opts.noroot, opts.state.as_deref().unwrap_or("on"), opts.clip.as_deref().unwrap_or("text"))
+        }
+    };
 
     sdl::set_hint("SDL_RENDER_SCALE_QUALITY", "1");
-    sdl::set_hint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
     sdl::set_hint("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1");
     sdl::set_hint("SDL_VIDEO_ALLOW_SCREENSAVER", "1");
     sdl::set_hint("SDL_WEBOS_CURSOR_SLEEP_TIME", "keep");
     sdl::set_hint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
-    // An overlay over whatever the TV shows, with the remote while the panel is out (all the time).
     sdl::set_hint("SDL_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY");
-    sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", "needFocus=true");
-    sdl::set_hint("SDL_WEBOS_INPUT_REGION", "");
+    if qr_mode {
+        // Over the keyboard, which keeps the focus, the remote and the pointer.
+        sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", "needFocus=false");
+        sdl::set_hint("SDL_WEBOS_INPUT_REGION", "none");
+    } else {
+        // An overlay over whatever the TV shows, with the remote while the panel is out (all the time).
+        sdl::set_hint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
+        sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", "needFocus=true");
+        sdl::set_hint("SDL_WEBOS_INPUT_REGION", "");
+    }
     if unsafe { sdl::SDL_Init(sdl::INIT_VIDEO | sdl::INIT_EVENTS) } != 0 {
         log!("SDL_Init: {}", sdl::error());
         std::process::exit(1);
@@ -883,6 +1079,19 @@ fn main() {
         let b = ui::backdrop();
         ui.backdrop = sdl::Tex::from_rgba(ren, b.w, b.h, &b.px);
     }
+    if qr_mode {
+        strings::set_language(prefs.language(|| luna::tv_locale(LOCALE_BUDGET)));
+        run_qr(&mut ui, ren, &prefs, &opts, &source, pair);
+        log!("exit");
+        // As below: the textures go before their renderer.
+        drop(ui);
+        unsafe {
+            sdl::SDL_DestroyRenderer(ren);
+            sdl::SDL_DestroyWindow(win);
+            sdl::SDL_Quit();
+        }
+        return;
+    }
     let (tx, rx) = channel();
     let mut m = Main {
         win,
@@ -902,6 +1111,7 @@ fn main() {
         clip: None,
         clip_mark: None,
         poll_at: 0.0,
+        web: None,
         switches: None,
         root: None,
         buttons_busy: false,
@@ -910,6 +1120,9 @@ fn main() {
         last_input: 0.0,
         save_at: None,
         dialog: None,
+        forget: false,
+        qr: None,
+        qr_poll_at: 0.0,
         quit: false,
         dirty: true,
         frames: 0,
@@ -967,5 +1180,11 @@ mod tests {
         assert!(o.noroot);
         assert_eq!((o.state.as_deref(), o.clip.as_deref()), (Some("foreign"), Some("long")));
         assert_eq!(o.shot, Some(("x.png".into(), args(&["D", "T500"]))));
+        assert_eq!(parse_args(&args(&[r#"{"qr":true}"#])).qr.as_deref(), Some(""), "the QR window");
+        let o = parse_args(&args(&["--serve", "--app", "webocu.clipboard", "--settings", "/d/settings.json"]));
+        assert!(o.serve);
+        assert_eq!((o.app.as_deref(), o.settings.as_deref()), (Some("webocu.clipboard"), Some("/d/settings.json")));
+        let o = parse_args(&args(&["--keyboard", "/q", "/m.sh", "/w", "/s.json"]));
+        assert_eq!(o.keyboard, Some(args(&["/q", "/m.sh", "/w", "/s.json"])));
     }
 }

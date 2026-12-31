@@ -1,12 +1,12 @@
 //! The TV: the package's scripts/clipboard.sh as root (through the Homebrew Channel's exec, as the
-//! other webocu apps run their root scripts) and the clipboard, clip.txt in the app's data folder,
-//! which the app reads and empties itself. Every clipboard.sh call runs on a worker thread and answers
-//! through a Msg.
+//! other webocu apps run their root scripts) and the clipboard, which the service (web.rs, started by
+//! clipboard.sh with the buttons) holds in memory and the app asks for on 127.0.0.1. Every
+//! clipboard.sh call runs on a worker thread and answers through a Msg.
 //!
 //!   clipboard.sh status          "ok buttons=on|off|partial|foreign boot=on|off supported=yes|no"
-//!   clipboard.sh buttons on|off  Copy and Paste in LG's keyboard, now (the keyboard restarts)
+//!   clipboard.sh buttons on|off  Copy, QR and Paste in LG's keyboard and the service, now (the
+//!                                keyboard restarts)
 //!   clipboard.sh boot on|off     the buttons at every TV start (an init.d link)
-//!   clipboard.sh clear           empties clip.txt, when the app cannot
 //!
 //! clipboard.sh always exits 0 and says "ok ..." or "error <why>" on its last line: an exec that fails
 //! is no root. The simulator has no TV: Source::Sim plays one, with or without root (--noroot), and
@@ -14,13 +14,21 @@
 
 use crate::clip::{self, Clip};
 use crate::luna;
+use crate::qr::Link;
+use crate::web;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// clipboard.sh buttons waits up to 10 s for the keyboard to come back after its restart, twice when
 /// the change has to be taken out again.
 const ROOT: Duration = Duration::from_secs(30);
+/// The service is on this TV: it answers at once.
+const LOCAL: Duration = Duration::from_millis(300);
+/// The QR code's link: a missed answer closes the code, so a TV that is busy gets longer.
+const LINK: Duration = Duration::from_millis(1000);
+/// The simulator's link for the QR code.
+const SIM_LINK: &str = "http://192.168.1.50:11011/";
 
 /// Why a request did not happen.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,7 +58,6 @@ pub enum Cmd {
     Status,
     Buttons(bool),
     Boot(bool),
-    Clear,
 }
 
 impl Cmd {
@@ -61,13 +68,12 @@ impl Cmd {
             Cmd::Buttons(false) => "buttons off",
             Cmd::Boot(true) => "boot on",
             Cmd::Boot(false) => "boot off",
-            Cmd::Clear => "clear",
         }
     }
 }
 
 pub enum Msg {
-    /// clipboard.sh answered: the switches (None for clear), or why not.
+    /// clipboard.sh answered: the switches (None when it said only "ok"), or why not.
     Done(Cmd, Result<Option<Switches>, Fail>),
     /// The Settings window's background, baked ahead on a worker.
     Baked(crate::ui::BackKey, crate::paint::Rgba),
@@ -82,7 +88,7 @@ pub struct SimTv {
     pub supported: bool,
     /// The clipboard's text.
     pub clip: String,
-    /// Bumped at every change of the clipboard, as a new mtime of clip.txt.
+    /// Bumped at every change of the clipboard, as the service's version.
     pub stamp: u64,
 }
 
@@ -94,7 +100,12 @@ impl SimTv {
 
 #[derive(Clone)]
 pub enum Source {
-    Tv { root_dir: String, jail_dir: String, clip: String },
+    /// The app's folder as root and as the jail see it, the service's port.
+    Tv {
+        root_dir: String,
+        jail_dir: String,
+        port: u16,
+    },
     Sim(Arc<Mutex<SimTv>>),
 }
 
@@ -112,7 +123,7 @@ fn root_script(root_dir: &str, jail_dir: &str, script: &str) -> String {
 }
 
 /// clipboard.sh's last line: "ok buttons=on boot=off supported=yes" (status, buttons, boot),
-/// "ok ..." (clear), or "error <why>".
+/// "ok ...", or "error <why>".
 pub fn answer(stdout: &str) -> Result<Option<Switches>, Fail> {
     let last = stdout.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
     let Some(rest) = last.strip_prefix("ok") else {
@@ -170,11 +181,6 @@ impl Source {
                     _ if !s.root => Err(Fail::NeedRoot("simulator: no root".into())),
                     Cmd::Buttons(_) | Cmd::Boot(true) if s.foreign => Err(Fail::Failed("foreign".into())),
                     Cmd::Buttons(true) | Cmd::Boot(true) if !s.supported => Err(Fail::Failed("unsupported".into())),
-                    Cmd::Clear => {
-                        s.clip.clear();
-                        s.stamp += 1;
-                        Ok(None)
-                    }
                     _ => {
                         match cmd {
                             Cmd::Buttons(on) => s.buttons = on,
@@ -192,41 +198,39 @@ impl Source {
         send(tx, Msg::Done(cmd, result));
     }
 
-    /// The clipboard when it changed since `seen` (clip.txt's mtime and length, or the simulator's
-    /// stamp): the new mark and what it holds. Read on the main thread: a small file in the app's own
-    /// folder. No file is an empty clipboard.
-    pub fn clip(&self, seen: Option<(SystemTime, u64)>) -> Option<((SystemTime, u64), Clip)> {
+    /// The clipboard when it changed since `seen` (the service's version, or the simulator's stamp):
+    /// the new version and what it holds; Ok(None) when it did not change. Err: the service does not
+    /// answer (it runs only while the buttons are in). Asked on the main thread: the service is on
+    /// this TV.
+    pub fn clip(&self, seen: Option<u64>) -> Result<Option<(u64, Clip)>, String> {
         match self {
-            Source::Tv { clip, .. } => {
-                let Ok(meta) = std::fs::metadata(clip) else {
-                    let mark = (SystemTime::UNIX_EPOCH, 0);
-                    return (Some(mark) != seen).then(|| (mark, Clip::default()));
-                };
-                let mark = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
-                if Some(mark) == seen {
-                    return None;
+            Source::Tv { port, .. } => {
+                let r = web::request(*port, "GET", "/clip", b"", LOCAL)?;
+                let version = r.version.filter(|_| r.code == 200).ok_or_else(|| format!("GET /clip: {}", r.code))?;
+                if Some(version) == seen {
+                    return Ok(None);
                 }
-                Some((mark, Clip::read(clip, meta.len())))
+                Ok(Some((version, Clip::new(&r.body, r.body.len() as u64))))
             }
             Source::Sim(s) => {
                 let s = s.lock().unwrap();
-                let mark = (SystemTime::UNIX_EPOCH + Duration::from_secs(s.stamp), s.stamp);
-                if Some(mark) == seen {
-                    return None;
+                if !s.buttons {
+                    return Err("no service: it runs with the buttons".into());
                 }
-                Some((mark, Clip::new(s.clip.as_bytes(), s.clip.len() as u64)))
+                if Some(s.stamp) == seen {
+                    return Ok(None);
+                }
+                Ok(Some((s.stamp, Clip::new(s.clip.as_bytes(), s.clip.len() as u64))))
             }
         }
     }
 
-    /// Empties the clipboard without root: clip.txt is open to all (clipboard.sh makes it 0666). An
-    /// error says to ask root.
+    /// Empties the clipboard (the service's DELETE /clip).
     pub fn clear(&self) -> Result<(), String> {
         match self {
-            Source::Tv { clip, .. } => match std::fs::OpenOptions::new().write(true).truncate(true).open(clip) {
-                Ok(_) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(format!("{clip}: {e}")),
+            Source::Tv { port, .. } => match web::request(*port, "DELETE", "/clip", b"", LOCAL)? {
+                r if r.code == 204 || r.code == 200 => Ok(()),
+                r => Err(format!("DELETE /clip: {}", r.code)),
             },
             Source::Sim(s) => {
                 let mut s = s.lock().unwrap();
@@ -234,6 +238,33 @@ impl Source {
                 s.stamp += 1;
                 Ok(())
             }
+        }
+    }
+
+    /// The panel's QR button: a new QR code from the service (its QR window is this app: a
+    /// relaunch). On a worker.
+    pub fn qr(&self) {
+        if let Source::Tv { port, .. } = self {
+            match web::request(*port, "GET", "/qr", b"", LINK) {
+                Ok(r) => crate::log!("qr: {}", r.code),
+                Err(e) => crate::log!("qr: {e}"),
+            }
+        }
+    }
+
+    /// The link a QR code shows, as the service has it now.
+    pub fn qr_url(&self) -> Link {
+        match self {
+            Source::Tv { port, .. } => match web::request(*port, "GET", "/qr/url", b"", LINK) {
+                Ok(r) if r.code == 200 => Link::Url(String::from_utf8_lossy(&r.body).into_owned()),
+                Ok(r) if r.code == 503 => Link::Offline,
+                Ok(_) => Link::Gone,
+                Err(e) => {
+                    crate::log!("qr: {e}");
+                    Link::Gone
+                }
+            },
+            Source::Sim(_) => Link::Url(SIM_LINK.into()),
         }
     }
 
@@ -292,13 +323,14 @@ mod tests {
     fn the_simulator() {
         let (tx, rx) = std::sync::mpsc::channel();
         let s = Source::sim(true, "off", "text");
-        let (mark, c) = s.clip(None).unwrap();
-        assert!(c.bytes > 0);
-        assert!(s.clip(Some(mark)).is_none(), "unchanged");
+        assert!(s.clip(None).is_err(), "the service runs with the buttons");
         s.run(Cmd::Buttons(true), &tx);
         assert!(matches!(rx.recv().unwrap(), Msg::Done(_, Ok(Some(Switches { buttons: true, .. })))));
+        let (mark, c) = s.clip(None).unwrap().unwrap();
+        assert!(c.bytes > 0);
+        assert!(s.clip(Some(mark)).unwrap().is_none(), "unchanged");
         s.clear().unwrap();
-        let (_, c) = s.clip(Some(mark)).unwrap();
+        let (_, c) = s.clip(Some(mark)).unwrap().unwrap();
         assert_eq!(c.bytes, 0);
         let s = Source::sim(true, "unsupported", "empty");
         s.run(Cmd::Buttons(true), &tx);
@@ -309,20 +341,40 @@ mod tests {
     }
 
     #[test]
-    fn the_file() {
-        let path = std::env::temp_dir().join(format!("clipboard-clip-{}.txt", std::process::id()));
-        let path = path.to_string_lossy().into_owned();
-        let s = Source::Tv { root_dir: String::new(), jail_dir: String::new(), clip: path.clone() };
-        let (none, c) = s.clip(None).unwrap();
-        assert_eq!(c, Clip::default(), "no file: empty");
-        assert!(s.clip(Some(none)).is_none());
-        assert_eq!(s.clear(), Ok(()), "nothing to clear");
-        std::fs::write(&path, "abc").unwrap();
-        let (mark, c) = s.clip(Some(none)).unwrap();
-        assert_eq!((c.text.as_str(), c.bytes), ("abc", 3));
+    fn the_service() {
+        let settings = std::env::temp_dir().join(format!("webocu-clipboard-tv-{}.json", std::process::id()));
+        std::fs::write(&settings, r#"{"appPairing": false}"#).unwrap();
+        let svc = std::sync::Arc::new(web::Service::new(web::Config {
+            port: 0,
+            limit: 4096,
+            link_life: Duration::from_secs(60),
+            launch: vec![],
+            host: Some("10.0.0.2".into()),
+            settings: Some(settings.to_string_lossy().into_owned()),
+        }));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || web::run(l, svc));
+        let s = Source::Tv { root_dir: String::new(), jail_dir: String::new(), port };
+        let (v, c) = s.clip(None).unwrap().unwrap();
+        assert_eq!(c, Clip::default(), "empty at the start");
+        assert!(s.clip(Some(v)).unwrap().is_none());
+        web::request(port, "PUT", "/clip", "abc".as_bytes(), LOCAL).unwrap();
+        let (v2, c) = s.clip(Some(v)).unwrap().unwrap();
+        assert_eq!((c.text.as_str(), c.bytes, v2 > v), ("abc", 3, true));
         assert_eq!(s.clear(), Ok(()));
-        let (_, c) = s.clip(Some(mark)).unwrap();
+        let (_, c) = s.clip(Some(v2)).unwrap().unwrap();
         assert_eq!(c.bytes, 0);
-        let _ = std::fs::remove_file(path);
+        // The panel's QR button: the TV's address, then the phone's text.
+        assert_eq!(s.qr_url(), Link::Gone, "no QR code yet");
+        s.qr();
+        assert_eq!(s.qr_url(), Link::Url("http://10.0.0.2:0/".into()));
+        assert_eq!(web::request(port, "POST", "/", b"from the phone", LOCAL).unwrap().code, 204);
+        assert_eq!(s.qr_url(), Link::Gone, "a phone sent: the code closes");
+        assert_eq!(s.clip(None).unwrap().unwrap().1.text, "from the phone");
+        let _ = std::fs::remove_file(settings);
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let none = Source::Tv { root_dir: String::new(), jail_dir: String::new(), port: dead };
+        assert!(none.clip(None).is_err(), "no service");
     }
 }

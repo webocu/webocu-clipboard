@@ -2,24 +2,28 @@
 
 webOS has no clipboard between apps, and its on-screen keyboard (LG's MaliitServer, drawn from QML)
 has no Copy or Paste. WebOCU Clipboard changes that keyboard on the TV itself, in memory: the TV's
-files stay as they are, and a restart of the TV undoes the change. A small panel in the top-left
+files stay as they are, and a restart of the TV undoes the change. A phone can send texts to it too. A small panel in the top-left
 corner, after LG's Quick Settings, shows the clipboard and switches the change. A native webOS app in
 Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-shades).
 
 - **No part of LG's keyboard is shipped.** Its QML files are LG's, so neither this repository nor the
   package holds a copy, changed or not. `pkg/scripts/clipboard.sh` (as root, busybox sh) copies the
-  TV's own keyboard folder (`/usr/lib/maliit/plugins/qml`) to `/tmp/webocu.clipboard/qml`, adds this
-  app's lines to two of the copies, and bind-mounts the copy over the folder. The lines go in at
-  anchors: lines of LG's files that must each be found exactly once, else nothing is changed.
-  - `keyboard-common/RightFunctionArea.qml`: the row of the clear button (Clear all) gets Copy and
-    Paste next to it (40 % / 30 % / 30 % of the row), with the remote's navigation and the focus.
-  - `view-global/NormalKeyboard.qml`: what the two buttons do, through `XMLHttpRequest` on local
-    files. Copy reads `field.txt` and writes its first 2048 bytes (cut between characters) to
-    `clip.txt`; Paste reads `clip.txt` and types it into the field as the keyboard types a letter.
+  TV's own keyboard folder (`/usr/lib/maliit/plugins/qml`) to `/tmp/webocu.clipboard/qml`, the app's
+  binary (`webocu-clipboard --keyboard`, `src/keyboard.rs`) adds this app's lines to two of the
+  copies, and the script bind-mounts the copy over the folder. The lines go in at anchors: lines of
+  LG's files that must each be found exactly once, else nothing is changed.
+  - `keyboard-common/RightFunctionArea.qml`: the row of the clear button (Clear all) gets Copy, QR
+    and Paste next to it (28 / 26 / 20 / 26 % of the row), with the remote's navigation and the
+    focus.
+  - `view-global/NormalKeyboard.qml`: what the three buttons do, through `XMLHttpRequest` to the
+    service on 127.0.0.1. Copy reads `field.txt` and sends it (the service keeps its first 4096
+    bytes, cut between characters); Paste asks for the clipboard and types it into the field as the
+    keyboard types a letter; QR asks the service for the QR window. One more request always waits on
+    the service (`/typed`, answered within a minute, then asked again) and types what a phone sends.
 
-  The two labels follow the language the keyboard is set to (`langCode`, which LG's own
-  `LeftFunctionArea.qml` reads too): English, Russian, German, Spanish, French, Polish, Serbian or
-  Ukrainian, English for the others.
+  Copy and Paste are labelled in the language the keyboard is set to (`langCode`, which LG's own
+  `LeftFunctionArea.qml` reads too), short to fit: English, Russian, German, Spanish, French,
+  Polish, Serbian or Ukrainian, English for the others.
   Before anything is changed, the md5 of `RightFunctionArea.qml`, `NormalKeyboard.qml` and the
   keyboard's start script must be a set the change was tried on (`KNOWN` in `clipboard.sh`); on
   any other firmware the panel says "not supported". `make lg-check` tries the change on a TV's
@@ -40,13 +44,22 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
   only libc and libdl and is built for the keyboard's soft-float ARM calling convention
   (`make hook` checks both). It is copied to `/tmp`, so the change keeps working if the app is
   uninstalled.
-- **The clipboard** is `clip.txt` in the app's data folder
-  (`/media/developer/apps/var/lib/webocu/webocu.clipboard/`). `clipboard.sh` makes it writable by
-  all before the keyboard first writes it, so the app reads it every second and empties it without
-  root. The script's log is `clipboard.log` next to it; the app's is `/tmp/webocu-clipboard.log` in
-  its jail.
-- **Switching** is `clipboard.sh buttons on|off`: the two mounts, then `systemctl restart
-  maliit-server`. If the keyboard does not come back with the change within 10 s, the change is
+- **The clipboard** is held in memory by the service: the app's own binary run as
+  `webocu-clipboard --serve`, as root in the background, started and stopped with the buttons
+  (`status` starts it again when it is gone). Nothing of it is written anywhere; a restart of the TV
+  empties it. It listens on port 11011 (`webPort` in `settings.json`); the keyboard and the panel use
+  it on 127.0.0.1, and the network gets only the phone's page and the pairing
+  ([From a phone](phone.md)). Std-only HTTP, a thread a connection, 8 connections from the network
+  at once. The settings are `settings.json` in the app's data folder
+  (`/media/developer/apps/var/lib/webocu/webocu.clipboard/`), which the service reads at every
+  request; the script's log is `clipboard.log` next to it, the service's
+  `/tmp/webocu.clipboard/web.log`, the app's `/tmp/webocu-clipboard.log` in its jail.
+- **The QR window** is the app again: the service launches it with `{"qr":true}`. An overlay without
+  the focus or the pointer, so the keyboard keeps both, with the QR code near the top of the screen.
+  It asks the service for the address five times a second and closes when a phone has sent, at the
+  end of its time, on Back or when the screen goes dark.
+- **Switching** is `clipboard.sh buttons on|off`: the two mounts and the service, then `systemctl
+  restart maliit-server`. If the keyboard does not come back with the change within 10 s, the change is
   taken out and the keyboard restarted without it. Off unmounts both. Something else mounted over the
   keyboard's files (another tool's change) is left alone, and the panel says so.
 - **Start with TV** links a copy of `clipboard.sh` in the data folder as

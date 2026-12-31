@@ -22,13 +22,15 @@ holding `CLIP` (`text`, the default, `long`, `empty`). `make shot` opens the pan
 `C` a click, `T<ms>` the capture time after the last key. `make tv-fixtures` pulls the TV's LG
 Smart UI fonts into `fixtures/` (read only), so the simulator draws with them.
 
-`tools/test-clipboard.sh` runs `clipboard.sh` against a made-up tree: its own stand-in keyboard
-files (only the anchor lines, in LG's order), stand-ins for `mount`, `umount` and `systemctl`, and
-qmllint on the changed copies. `tools/hook-test.sh` loads the keyboard library into a test program
-against a fake libwayland (`helpers/test/`).
+The keyboard change (`src/keyboard.rs`) is tested on its own stand-in keyboard files (only the
+anchor lines, in LG's order), with qmllint on the changed copies. `tools/test-clipboard.sh` runs
+`clipboard.sh` against a made-up tree: stand-ins for the app's binary, `mount`, `umount` and
+`systemctl`. `tools/hook-test.sh` loads the keyboard library into a test program against a fake
+libwayland (`helpers/test/`).
 
 `make lg-check` needs the keyboard's files of a TV, copied off it beforehand (they are LG's and
 stay out of the repository): `LG` is the copy of `/usr/lib/maliit/plugins/qml`, `LG_SH` of
-`/lib/systemd/system/scripts/maliit-server.sh`. It prints the md5 set to add to `KNOWN` in
+`/lib/systemd/system/scripts/maliit-server.sh`. It runs the desktop binary's `--keyboard` on them
+and qmllint on the result, and prints the md5 set to add to `KNOWN` in
 `clipboard.sh` once the change has been tried on that TV; `TRIED=<qml dir>` shows the difference
 from a change already tried there.

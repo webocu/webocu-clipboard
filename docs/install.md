@@ -6,7 +6,8 @@
 | Package | ipk, `type: native`; the app runs in the Developer Mode jail |
 | Root | required: `pkg/scripts/clipboard.sh` changes the keyboard as root through the Homebrew Channel (`luna://org.webosbrew.hbchannel.service/exec`) |
 | Keyboards | only the ones the change was tried on, checked by the md5 of three of the keyboard's files: webOS TV Lite 7.4, firmware 04.42.26 (webOS Hub). On another keyboard the panel says "not supported" and changes nothing |
-| Clipboard | up to 2048 bytes of text |
+| Clipboard | up to 4096 bytes of text, in memory |
+| Network | port 11011, the phone's page, while the buttons are on ([From a phone](phone.md)) |
 | Licence | MIT; the bundled SDL-webOS (zlib) and the rest are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
 
 ## From the Homebrew Channel (rooted TV)
@@ -31,5 +32,5 @@ On a rooted TV `make tv-install` installs it over ssh, once `make tv-add TV=<ip>
 ## Removing it
 
 Switch Copy and Paste and Start with TV off in the panel before uninstalling. If the app is removed
-first, the keyboard keeps the buttons until the TV restarts; Start with TV cleans up after itself at
-that boot.
+first, the keyboard keeps the buttons and the service keeps running until the TV restarts; Start
+with TV cleans up after itself at that boot.

@@ -4,7 +4,25 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- QR in the keyboard and in the panel: a QR code with the TV's address. The phone's page sends texts
+  to the TV as often as you like; they go into the clipboard and are typed into the field while the
+  keyboard is open.
+- Pairing: a phone types the TV's six-digit code once (shown above the first QR code and always in
+  Settings → Phone). Forget phones makes a new code. Pairing can be switched off.
+- Settings → Phone: pairing, typing the phone's text at once, when the QR code closes (off, 5–60 s,
+  20 s by default) and where it is (top, left, right).
+
+### Changed
+
+- The clipboard is held in memory by the app's own service (port 11011), not in a file; up to 4096
+  bytes.
+- Shorter button labels, so that they fit (Коп., Вст. and the like).
+- The keyboard's lines are put in by the app's binary instead of the root script, which is much
+  shorter now.
 
 ## [0.1.0] - 2026-12-30
 

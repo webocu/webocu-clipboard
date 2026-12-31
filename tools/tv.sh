@@ -183,13 +183,14 @@ echo; echo '== this app'; ls -l $APP_DIR 2>&1 | head -20; ls -ld /var/palm/jail/
     ;;
 log)
     # The app's own log (in its jail's /tmp), then the end of the root script's (clipboard.sh), the
-    # keyboard library's events (no text) and the sizes of the clipboard files.
+    # service's and the keyboard library's (sizes, no text) and the size of the field's file.
     path=${1:-/var/palm/jail/$APP_ID/tmp/$BIN.log}
     tv "cat '$path' 2>/dev/null || { echo 'no log at $path; found:'; find /var/palm/jail -maxdepth 4 -name '$BIN*.log' 2>/dev/null; }
         d=/media/developer/apps/var/lib/webocu/$APP_ID
         [ -f \$d/clipboard.log ] && { echo \"== \$d/clipboard.log\"; tail -40 \$d/clipboard.log; }
+        [ -f /tmp/$APP_ID/web.log ] && { echo \"== /tmp/$APP_ID/web.log\"; tail -40 /tmp/$APP_ID/web.log; }
         [ -f /tmp/$APP_ID/hook.log ] && { echo \"== /tmp/$APP_ID/hook.log\"; tail -40 /tmp/$APP_ID/hook.log; }
-        for f in \$d/clip.txt /tmp/$APP_ID/field.txt; do [ -f \$f ] && echo \"\$f: \$(wc -c <\$f) bytes\"; done
+        [ -f /tmp/$APP_ID/field.txt ] && echo \"/tmp/$APP_ID/field.txt: \$(wc -c </tmp/$APP_ID/field.txt) bytes\"
         true"
     ;;
 fixtures)

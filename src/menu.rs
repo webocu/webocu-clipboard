@@ -20,6 +20,8 @@ enum Row {
     Opt(&'static str),
     /// General -> Reset settings (asks first).
     Reset,
+    /// Phone -> the pairing code; OK forgets the phones (asks first).
+    Code,
     /// A line of About, by its index.
     Info(usize),
 }
@@ -35,9 +37,10 @@ static LOOK: &[Row] = &[
     Opt("appEffect"),
     Opt("appAutoHide"),
 ];
+static PHONE: &[Row] = &[Opt("appPairing"), Code, Opt("appPhoneType"), Opt("appQrClose"), Opt("appQrPlace")];
 
 /// The rail: id and glyph; titles, short labels and subtitles are `section.<id>[.short|.sub]`.
-const SECTIONS: [(&str, &str); 3] = [("common", "common"), ("look", "look"), ("about", "about")];
+const SECTIONS: [(&str, &str); 4] = [("common", "common"), ("look", "look"), ("qr", "qr"), ("about", "about")];
 
 /// What the window needs from the rest of the app.
 pub struct Ctx<'a> {
@@ -59,6 +62,8 @@ pub enum Out {
     Leave,
     /// General -> Reset settings: ask, then reset.
     Reset,
+    /// Phone -> the pairing code: ask, then a new code and key (Forget phones).
+    NewCode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +170,7 @@ impl Menu {
         match SECTIONS[self.section].0 {
             "common" => COMMON.to_vec(),
             "look" => LOOK.to_vec(),
+            "qr" => PHONE.to_vec(),
             _ => (0..about_lines(ctx.version).len()).map(Info).collect(),
         }
     }
@@ -280,6 +286,7 @@ impl Menu {
             }
             MKey::Ok => match cur.map(|n| items[n]) {
                 Some(Item::Row(Reset)) => Out::Reset,
+                Some(Item::Row(Code)) => Out::NewCode,
                 Some(Item::Row(Opt(key))) => match opt(key).kind {
                     Kind::Toggle(_) => {
                         let on = !ctx.prefs.on(key);
@@ -373,10 +380,11 @@ impl Menu {
         ctx.prefs.choice(key).to_string()
     }
 
-    /// The text at the right of a row: a choice's value.
+    /// The text at the right of a row: a choice's value, the pairing code.
     fn status(row: Row, ctx: &Ctx) -> String {
         match row {
             Opt(key) if matches!(opt(key).kind, Kind::Choice(..)) => Self::value_label(key, &Self::value_now(key, ctx)),
+            Code => ctx.prefs.pair_text(),
             _ => String::new(),
         }
     }
@@ -385,6 +393,7 @@ impl Menu {
         match row {
             Opt(k) => t(opt(k).label),
             Reset => t("app.reset"),
+            Code => t("app.pairCode"),
             Info(_) => String::new(),
         }
     }
@@ -398,6 +407,7 @@ impl Menu {
         match items[n] {
             Item::Row(Opt(k)) if !opt(k).hint.is_empty() => t(opt(k).hint),
             Item::Row(Reset) => t("app.reset.hint"),
+            Item::Row(Code) => t("app.pairCode.hint"),
             Item::Choice(..) => t("hint.pickOption") + &back,
             _ => t("hint.changeValue") + &back,
         }
@@ -595,6 +605,7 @@ impl Menu {
                     (ui.measure(&v, 28.0, W400) + swatch).min(330.0) + 20.0
                 }
             },
+            Item::Row(Code) => ui.measure(&Self::status(Code, ctx), 28.0, W400) + 20.0,
             _ => 0.0,
         }
     }
@@ -674,6 +685,11 @@ impl Menu {
             _ => None,
         };
         let Some((key, kind)) = kind else {
+            if row == Code {
+                let s = Self::status(row, ctx);
+                let w = ui.measure(&s, 28.0, W400);
+                ui.put(&s, 28.0, W400, X1 - w, cy - 28.0 * 1.3 / 2.0 + vb, value_colour, k);
+            }
             if focused {
                 ui.rrect(rect(PANE_X + 24.0, r.y + 6.0, PANE_W - 48.0, r.h - 12.0), 14.0, 3.0, pal.focus, k);
             }
@@ -730,6 +746,31 @@ mod tests {
         m.key(MKey::Right, &mut c, 0.0);
         m.key(MKey::Down, &mut c, 0.0);
         assert_eq!(m.key(MKey::Ok, &mut c, 0.0), Out::Reset, "the last row of General");
+        assert!(!c.prefs.dirty, "nothing yet: the dialog asks first");
+    }
+
+    #[test]
+    fn the_phone_section() {
+        let mut p = Prefs::load(None);
+        p.set("pairCode", "482913".into());
+        let mut c = ctx(&mut p);
+        let mut m = Menu::new(0.0);
+        m.key(MKey::Down, &mut c, 0.0);
+        m.key(MKey::Down, &mut c, 0.0);
+        assert_eq!(SECTIONS[m.section].0, "qr");
+        let rows = [
+            Item::Row(Opt("appPairing")),
+            Item::Row(Code),
+            Item::Row(Opt("appPhoneType")),
+            Item::Row(Opt("appQrClose")),
+            Item::Row(Opt("appQrPlace")),
+        ];
+        assert_eq!(m.items(&c), rows);
+        assert_eq!(Menu::status(Code, &c), "482-913");
+        m.key(MKey::Right, &mut c, 0.0);
+        m.key(MKey::Down, &mut c, 0.0);
+        c.prefs.dirty = false;
+        assert_eq!(m.key(MKey::Ok, &mut c, 0.0), Out::NewCode, "the code's row");
         assert!(!c.prefs.dirty, "nothing yet: the dialog asks first");
     }
 
@@ -848,7 +889,12 @@ mod tests {
         assert_eq!(Menu::value_label("appAccent", "teal"), "Teal");
         assert_eq!(Menu::value_label("appEffect", "top"), "Slide from the top");
         assert_eq!(Menu::value_label("appAutoHide", "120"), "120 s");
-        for key in ["appLanguage", "appAccent", "appEffect", "appAutoHide"] {
+        assert_eq!(
+            (Menu::value_label("appQrClose", "off"), Menu::value_label("appQrClose", "20")),
+            ("Off".into(), "20 s".into())
+        );
+        assert_eq!(Menu::value_label("appQrPlace", "top"), "Top");
+        for key in ["appLanguage", "appAccent", "appEffect", "appAutoHide", "appQrClose", "appQrPlace"] {
             let Kind::Choice(values, ..) = opt(key).kind else { panic!("{key}") };
             for v in values {
                 let s = Menu::value_label(key, v);

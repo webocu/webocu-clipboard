@@ -1,8 +1,7 @@
-//! The clipboard: clip.txt in the app's data folder. The keyboard writes it (Copy) and reads it
-//! (Paste); scripts/clipboard.sh makes it open to all beforehand, so the app reads it and empties it
-//! (Clear) without root. And the simulator's clipboards.
+//! The clipboard as the panel shows it: what the service (web.rs) holds in memory, which Copy and the
+//! phone fill and Paste types. And the simulator's clipboards.
 
-/// The most of clip.txt the panel reads: Copy writes at most 2048 bytes.
+/// The most of the clipboard the panel keeps: it holds clipLimit (4096 at most) bytes.
 const READ_MAX: usize = 8192;
 
 /// What the panel shows of the clipboard.
@@ -10,26 +9,13 @@ const READ_MAX: usize = 8192;
 pub struct Clip {
     /// The start of the text (READ_MAX bytes at most), as UTF-8 with stand-ins for bad bytes.
     pub text: String,
-    /// The file's length.
+    /// Its length, bytes.
     pub bytes: u64,
 }
 
 impl Clip {
     pub fn new(start: &[u8], bytes: u64) -> Clip {
         Clip { text: String::from_utf8_lossy(&start[..start.len().min(READ_MAX)]).into_owned(), bytes }
-    }
-
-    /// clip.txt, `len` bytes long; a file that cannot be read is an empty clipboard.
-    pub fn read(path: &str, len: u64) -> Clip {
-        use std::io::Read;
-        let mut start = Vec::new();
-        match std::fs::File::open(path).and_then(|f| f.take(READ_MAX as u64).read_to_end(&mut start)) {
-            Ok(_) => Clip::new(&start, len),
-            Err(e) => {
-                crate::log!("{path}: {e}");
-                Clip::default()
-            }
-        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -49,7 +35,7 @@ impl Clip {
     }
 }
 
-/// The simulator's clipboards: what Copy took in an app, a long text and nothing.
+/// The simulator's clipboards: what Copy took in an app or a phone sent, a long text and nothing.
 pub const SAMPLES: &[(&str, &str)] = &[
     (
         "text",
@@ -57,9 +43,10 @@ pub const SAMPLES: &[(&str, &str)] = &[
     ),
     (
         "long",
-        "The clipboard holds up to 2 KB: the panel shows its start. Copy takes the whole text of the field being \
-         typed in, as the app it belongs to has it, or what was typed into it since the keyboard came up. Paste \
-         types the clipboard into the field, at the cursor, as if each letter were pressed.\n\nA second paragraph \
+        "The clipboard holds up to 4 KB: the panel shows its start. Copy takes the whole text of the field being \
+         typed in, as the app it belongs to has it, or what was typed into it since the keyboard came up; a phone \
+         sends one through the link of the QR button. Paste types the clipboard into the field, at the cursor, as \
+         if each letter were pressed.\n\nA second paragraph \
          that the panel has no room for, and a third after it, so that the text goes on well past the card's last \
          line and ends in an ellipsis.",
     ),
@@ -96,6 +83,6 @@ mod tests {
         assert!(sample("text").contains("http://"));
         assert_eq!(sample("empty"), "");
         assert_eq!(sample("nope"), sample("text"));
-        assert!(sample("long").len() < 2048);
+        assert!(sample("long").len() < 4096);
     }
 }

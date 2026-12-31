@@ -12,7 +12,8 @@ own source.
 | [png](https://crates.io/crates/png) and its dependencies (fdeflate, flate2, miniz_oxide, crc32fast, adler2, bitflags, simd-adler32) | MIT or Apache-2.0 | linked into the binary |
 | [ab_glyph](https://crates.io/crates/ab_glyph) (with ab_glyph_rasterizer, owned_ttf_parser, ttf-parser) | Apache-2.0 / MIT or Apache-2.0 | linked into the binary |
 | [serde_json](https://crates.io/crates/serde_json), [libc](https://crates.io/crates/libc) | MIT or Apache-2.0 | linked into the binary |
-| The glyphs `assets/svg/icon-{x,clipboard,eraser}.svg` ([Lucide](https://lucide.dev)), rendered into `assets/icon-*.png` | ISC | linked into the binary; `licenses/lucide-LICENSE.txt` |
+| [qrcodegen](https://crates.io/crates/qrcodegen) 1.8 (Project Nayuki's QR Code generator), the QR codes | MIT | linked into the binary; `licenses/qrcodegen-LICENSE.txt` |
+| The glyphs `assets/svg/icon-{x,clipboard,eraser,qr}.svg` ([Lucide](https://lucide.dev)), rendered into `assets/icon-*.png` | ISC | linked into the binary; `licenses/lucide-LICENSE.txt` |
 | The glyphs `assets/svg/icon-{app,common,look,about}.svg`: WebOCU Dock's own | MIT | linked into the binary |
 | The app icons `pkg/icon.png` and `pkg/largeIcon.png` (drawn by `tools/icons.py`) | MIT (WebOCU Clipboard's own) | the package |
 

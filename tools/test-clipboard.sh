@@ -1,14 +1,15 @@
 #!/bin/sh
 # Tests pkg/scripts/clipboard.sh without a TV, under the shell given as $1 (busybox sh, as on the TV, and
 # dash; make test runs both). A made-up tree stands in for the app's folder, its data folder, init.d,
-# /proc/mounts and the keyboard's files. The keyboard's files are this test's own: only the lines
-# clipboard.sh looks for (anchors) in the same order as in LG's, no LG code. Stand-ins:
+# /proc/mounts and the keyboard's files (a line each: what goes into LG's is src/keyboard.rs's tests').
+# Stand-ins:
 #   mount --bind   puts the source over the target (the target is kept aside) and adds a line to $T/mounts
 #   umount         takes the top mount of a path out and puts back what was under it; the start script
 #                  is busy while the keyboard runs, as on the TV
 #   systemctl      writes down stops and restarts; is-active answers "failed" while $T/nostart is
 #                  there and the start script in place has the library in it
-# The patched copies go through qmllint when the image has it (make lg-check does that on LG's files).
+#   the app's binary   a script: --keyboard writes the start script's copy (or names a missed anchor
+#                      while $T/noanchor is there), --serve waits until it is killed
 # Runs in the build container.
 #
 #   sh tools/test-clipboard.sh "busybox sh"
@@ -16,7 +17,8 @@ set -eu
 SHELL_UNDER_TEST=${1:-sh}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+# The service a test left running goes too (set -e holds in the trap: nothing in it may fail).
+trap 'p=$(cat "$T/work/web.pid" 2>/dev/null || :); [ -z "$p" ] || kill "$p" 2>/dev/null || :; rm -rf "$T"' EXIT
 ID=webocu.clipboard
 APPS=$T/apps
 APP=$APPS/$ID
@@ -28,75 +30,31 @@ mkdir -p "$APP/scripts" "$APP/lib" "$T/data" "$T/initd" "$T/bin" "$T/under" "$QM
 cp "$ROOT/pkg/scripts/clipboard.sh" "$APP/scripts/"
 printf '{\n  "id": "%s",\n  "type": "native",\n  "main": "webocu-clipboard"\n}\n' "$ID" >"$APP/appinfo.json"
 printf 'not an ELF\n' >"$APP/lib/libclipkbd.so"
+cat >"$APP/webocu-clipboard" <<EOF
+#!/bin/sh
+# tools/test-clipboard.sh: the app's binary
+case \$1 in
+--keyboard)
+    [ -f "$T/noanchor" ] && { echo "anchor connect: 0" >&2; exit 3; }
+    echo "\$*" >"$T/keyboard.args"
+    printf 'export CLIPKBD_DIR=%s\\nexport LD_PRELOAD="%s/libclipkbd.so"\\n' "\$4" "\$4" >"\$4/maliit-server.sh"
+    chmod 755 "\$4/maliit-server.sh"
+    ;;
+--serve)
+    echo "serving \$*"
+    while :; do sleep 1; done
+    ;;
+esac
+EOF
+chmod 755 "$APP/webocu-clipboard"
 : >"$T/mounts"
 : >"$T/running"
 
 RFA=$QML/keyboard-common/RightFunctionArea.qml
 NKB=$QML/view-global/NormalKeyboard.qml
-cat >"$RFA" <<'EOF'
-// tools/test-clipboard.sh: the lines clipboard.sh looks for, in the order of LG's file
-Item {
-    id: root
-    signal clickVoiceButton()
-    signal clickClearAllButton()
-
-    function setFocusIn(item) {
-        root.focusItem(item, item.x + root.xOffset, item.y + root.yOffset);
-    }
-
-    Column {
-        Rectangle {
-            width: root.width
-        }
-
-        /* Clear-All button */
-        ButtonBase {
-            id: clearAllButton
-            width: root.width
-            onStateChanged: {
-                root.setFocusIn(clearAllButton);
-            }
-            KeyNavigation.up: (voiceButton.state !== "Disable") ? voiceButton : enterButton
-        }
-
-        Row {
-            id: navRow
-            width: root.width
-        }
-    }
-
-    function released(isReleased) {
-        if (isReleased && (voiceButton.state === "Select"))
-            voiceButton.state = "Focus";
-        else if (isReleased && (clearAllButton.state === "Select"))
-            clearAllButton.state = "Focus";
-    }
-}
-EOF
-cat >"$NKB" <<'EOF'
-// tools/test-clipboard.sh: the lines clipboard.sh looks for, in the order of LG's file
-Item {
-    id: root
-    function setFocusOut() {
-        focusRect.visible = false;
-    }
-
-    RightFunctionArea {
-        id: rightFunctionArea
-        Component.onCompleted: {
-            clickVoiceButton.connect(activateSTT);
-            clickClearAllButton.connect(clearAllPressed);
-        }
-    }
-}
-EOF
-cat >"$SH" <<'EOF'
-#!/bin/sh
-# tools/test-clipboard.sh: a keyboard start script
-export XDG_RUNTIME_DIR=/tmp/xdg
-export LD_PRELOAD=/usr/lib/libsystrim.so.3
-exec /usr/bin/MaliitServer
-EOF
+echo "// tools/test-clipboard.sh: a keyboard file" >"$RFA"
+echo "// tools/test-clipboard.sh: another keyboard file" >"$NKB"
+printf '#!/bin/sh\n# tools/test-clipboard.sh: a keyboard start script\nexec /usr/bin/MaliitServer\n' >"$SH"
 chmod 755 "$SH"
 md5() { md5sum "$1" | cut -d' ' -f1; }
 KNOWN_SET="$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH") the test's keyboard"
@@ -138,7 +96,7 @@ TOOLS_PATH=$PATH
 case $SHELL_UNDER_TEST in
 busybox*)
     mkdir -p "$T/applets"
-    for a in awk basename cat chmod cp cut date dirname grep head ln md5sum mkdir mv nohup readlink rm sed \
+    for a in awk basename cat chmod cp cut date dirname grep head ln md5sum mkdir mv readlink rm sed \
         sleep tail tr wc; do
         ln -s "$(command -v busybox)" "$T/applets/$a"
     done
@@ -169,71 +127,70 @@ check() { # what, got, want
         fails=$((fails + 1))
     fi
 }
-lint() { # what, files: qmllint when the image has it
-    command -v qmllint >/dev/null || return 0
-    what=$1
-    shift
-    check "$what" "$(qmllint "$@" 2>&1 && echo clean)" "clean"
-}
 
 CLIP=$APP/scripts/clipboard.sh
 OFF="ok buttons=off boot=off supported=yes"
 ON="ok buttons=on boot=off supported=yes"
+# The service's pid, and whether it runs as ours (what its command line says, once it has started).
+web_pid() { cat "$WORK/web.pid" 2>/dev/null; }
+serving() { # pid
+    sleep 0.2
+    if [ -n "$1" ] && tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q -- "--serve --app $ID --settings $DATA/settings.json"; then
+        echo yes
+    else
+        echo no
+    fi
+}
 
 # ---- status, the copies ----
 check "status" "$(run "$CLIP" status)" "$OFF"
 check "status makes no data folder" "$([ -d "$DATA" ] && echo there || echo none)" "none"
 check "unknown keyboard files" "$(KNOWN="0 0 0 other" run "$CLIP" status)" "ok buttons=off boot=off supported=no"
-check "prepare" "$(run "$CLIP" prepare)" "ok prepared $WORK"
-check "prepare mounts nothing" "$(wc -l <"$T/mounts" | tr -d ' ')" "0"
-P_RFA=$WORK/qml/keyboard-common/RightFunctionArea.qml
-P_NKB=$WORK/qml/view-global/NormalKeyboard.qml
-P_SH=$WORK/maliit-server.sh
-check "the signals after Clear all's" "$(($(line 'signal clickCopyButton()' "$P_RFA") - $(line 'signal clickClearAllButton()' "$P_RFA")))" "1"
-check "setFocusInRow before setFocusIn" "$(($(line 'function setFocusInRow(item)' "$P_RFA") < $(line 'function setFocusIn(item)' "$P_RFA")))" "1"
-check "the row starts where the comment was" "$(count 'Clear-All button \*/' "$P_RFA") $(($(line 'id: clipRow' "$P_RFA") - $(line 'Clear-All button, then Copy' "$P_RFA")))" "0 2"
-check "Clear all: 40 % of the row" "$(count 'width: (root.width - 2 \* clipRow.spacing) \* 0.4' "$P_RFA")" "1"
-check "only Clear all's width changes" "$(count '^ *width: root.width$' "$P_RFA")" "3"
-check "Clear all: focus in the row" "$(count 'root.setFocusInRow(clearAllButton);' "$P_RFA") $(count 'root.setFocusIn(clearAllButton);' "$P_RFA")" "1 0"
-check "Clear all: right goes to Copy" "$(($(line 'KeyNavigation.right: copyButton' "$P_RFA") - $(line 'KeyNavigation.up: (voiceButton' "$P_RFA")))" "1"
-check "Copy and Paste before navRow" "$(($(line 'id: copyButton' "$P_RFA") < $(line 'id: pasteButton' "$P_RFA"))) $(($(line 'id: pasteButton' "$P_RFA") < $(line 'id: navRow' "$P_RFA")))" "1 1"
-check "the row closed before navRow's Row" "$(sed -n "$(($(line 'id: navRow' "$P_RFA") - 3)),$(($(line 'id: navRow' "$P_RFA") - 1))p" "$P_RFA" | tr -d ' ' | tr '\n' '|')" "}||Row{|"
-check "the buttons let go" "$(count 'copyButton.state = "Focus";' "$P_RFA") $(count 'pasteButton.state = "Focus";' "$P_RFA")" "1 1"
-check "the labels from the keyboard's language" "$(count 'text: root.clipLabel(0)' "$P_RFA") $(count 'text: root.clipLabel(1)' "$P_RFA")" "1 1"
-check "the labels: eight languages, Russian among them" "$(count '^ *"[a-z][a-z]": \[' "$P_RFA") $(count '"ru": \["Копировать", "Вставить"\]' "$P_RFA")" "8 1"
-check "clipCut before setFocusOut" "$(($(line 'function clipCut(s, max)' "$P_NKB") < $(line 'function setFocusOut()' "$P_NKB")))" "1"
-check "the handlers after Clear all's" "$(($(line 'clickCopyButton.connect' "$P_NKB") - $(line 'clickClearAllButton.connect' "$P_NKB")))" "1"
-check "Copy reads field.txt in WORK" "$(count "file://$WORK/field.txt" "$P_NKB")" "1"
-check "Copy and Paste use clip.txt in the data folder" "$(count "file://$DATA/clip.txt" "$P_NKB")" "2"
-check "the start script: the library first" "$(grep '^export LD_PRELOAD=' "$P_SH")" "export LD_PRELOAD=\"$WORK/libclipkbd.so /usr/lib/libsystrim.so.3\""
-check "the start script: the library's folder" "$(count "^export CLIPKBD_DIR=$WORK " "$P_SH")" "1"
-check "the start script: the rest as it was" "$(grep -v -e LD_PRELOAD -e CLIPKBD_DIR "$P_SH" | md5sum | cut -d' ' -f1)" "$(grep -v LD_PRELOAD "$SH" | md5sum | cut -d' ' -f1)"
-check "the start script stays executable" "$([ -x "$P_SH" ] && echo yes)" "yes"
-check "the library copied" "$(cat "$WORK/libclipkbd.so")" "not an ELF"
-check "the originals untouched" "$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
-lint "qmllint: the patched copies" "$P_RFA" "$P_NKB"
-
 # ---- buttons on|off ----
 : >"$T/calls.log"
 check "buttons on" "$(run "$CLIP" buttons on)" "$ON"
 check "two mounts, then a restart" "$(tr '\n' '|' <"$T/calls.log")" "mount $QML|mount $SH|restart maliit-server|"
-check "the keyboard's folder is the copy" "$(count 'id: copyButton' "$QML/keyboard-common/RightFunctionArea.qml")" "1"
+check "the binary makes the copies" "$(cat "$T/keyboard.args")" "--keyboard $QML $SH $WORK $DATA/settings.json"
+check "the keyboard's folder is the copy, marked" "$(cat "$QML/view-global/NormalKeyboard.qml") $([ -e "$QML/.$ID" ] && echo ours)" "// tools/test-clipboard.sh: another keyboard file ours"
+check "the start script is the copy" "$(count "^export CLIPKBD_DIR=$WORK$" "$SH")" "1"
+check "the library copied" "$(cat "$WORK/libclipkbd.so")" "not an ELF"
 check "the data folder root makes: open to the app" "$(stat -c %a "$DATA")" "1777"
-check "clip.txt made, writable by all" "$(stat -c '%a %s' "$DATA/clip.txt")" "666 0"
+check "no clip.txt" "$([ -e "$DATA/clip.txt" ] && echo there || echo none)" "none"
 check "WORK is root's alone" "$(stat -c %a "$WORK")" "700"
 check "a log" "$(count 'buttons on (the test' "$DATA/clipboard.log")" "1"
+PID1=$(web_pid)
+check "the service runs, with the app's id and settings" "$(serving "$PID1")" "yes"
+check "the service: in the log" "$(count "service: started (pid $PID1)" "$DATA/clipboard.log")" "1"
+check "the service's log" "$(cat "$WORK/web.log")" "serving --serve --app $ID --settings $DATA/settings.json"
 : >"$T/calls.log"
 check "buttons on again: nothing done" "$(run "$CLIP" buttons on) $(wc -l <"$T/calls.log" | tr -d ' ')" "$ON 0"
 check "status while on" "$(run "$CLIP" status)" "$ON"
+check "status: the same service" "$(web_pid)" "$PID1"
+kill "$PID1"
+sleep 0.3
+check "status: a service gone is started again" "$(run "$CLIP" status) $(serving "$(web_pid)")" "$ON yes"
+check "status: again, a new pid" "$([ "$(web_pid)" != "$PID1" ] && echo new)" "new"
+kill "$(web_pid)"
+sleep 0.3
+check "buttons on while on: the service started again" "$(run "$CLIP" buttons on) $(serving "$(web_pid)")" "$ON yes"
+PID2=$(web_pid)
 echo 'typed text' >"$WORK/field.txt"
-echo 'kept' >"$DATA/clip.txt"
+: >"$T/calls.log"
 check "buttons off" "$(run "$CLIP" buttons off)" "$OFF"
 check "off: the keyboard stopped, both unmounted, then started" "$(tr '\n' '|' <"$T/calls.log")" "stop maliit-server|umount $SH|umount $QML|restart maliit-server|"
 check "off: the keyboard's own files back" "$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
-check "off: field.txt emptied, the clipboard kept" "$(stat -c %s "$WORK/field.txt") $(cat "$DATA/clip.txt")" "0 kept"
+check "off: field.txt emptied" "$(stat -c %s "$WORK/field.txt")" "0"
+sleep 0.3
+check "off: the service stopped" "$([ -f "$WORK/web.pid" ] && echo pidfile) $(serving "$PID2") $(count "service: stopped" "$DATA/clipboard.log")" " no 1"
+check "status while off starts no service" "$(run "$CLIP" status) $([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "$OFF none"
 : >"$T/calls.log"
 check "buttons off again: nothing done" "$(run "$CLIP" buttons off) $(wc -l <"$T/calls.log" | tr -d ' ')" "$OFF 0"
 check "buttons with no on|off" "$(run "$CLIP" buttons)" "error usage: clipboard.sh buttons on|off"
+
+# the binary is missing: no copies, nothing mounted
+mv "$APP/webocu-clipboard" "$T/app.bin"
+check "no binary: no buttons" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"
+mv "$T/app.bin" "$APP/webocu-clipboard"
 
 # a half-made change (the start script left mounted): put both in again
 run "$CLIP" buttons on >/dev/null
@@ -249,31 +206,28 @@ run "$CLIP" buttons off >/dev/null
 touch "$T/nostart"
 check "the keyboard does not start" "$(run "$CLIP" buttons on)" "error the keyboard did not start"
 check "not started: unmounted" "$(wc -l <"$T/mounts" | tr -d ' ') $(run "$CLIP" status)" "0 $OFF"
+check "not started: no service" "$([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "none"
 rm "$T/nostart"
 touch "$T/nomount"
 check "mount refused" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error mount failed 0"
 check "mount refused: why, in the log" "$(count 'mount failed: mount: refused' "$DATA/clipboard.log")" "1"
+check "mount refused: no service" "$([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "none"
 rm "$T/nomount"
 
 # not the keyboard it was made for
 check "unknown files: no buttons" "$(KNOWN="0 0 0 other" run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error unsupported 0"
 check "unknown files: the md5 in the log" "$(count "unknown keyboard files ($(md5 "$RFA")" "$DATA/clipboard.log")" "1"
 mv "$APP/lib/libclipkbd.so" "$T/lib.so"
-check "no library" "$(run "$CLIP" buttons on)" "error no $APP/lib/libclipkbd.so"
+check "no library" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"
+check "no library: in the log" "$(count 'the copies failed: cp: .*libclipkbd.so' "$DATA/clipboard.log")" "1"
 mv "$T/lib.so" "$APP/lib/libclipkbd.so"
 
-# an anchor met twice, or not at all
-cp "$RFA" "$T/rfa.orig"
-sed 's|/\* Clear-All button \*/|&\n        /* Clear-All button */|' "$T/rfa.orig" >"$RFA"
-check "an anchor twice" "$(KNOWN="$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH") twice" run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the keyboard's files differ 0"
-check "an anchor twice: which one, in the log" "$(count 'anchor comment: 2' "$DATA/clipboard.log")" "1"
-cp "$T/rfa.orig" "$RFA"
-cp "$NKB" "$T/nkb.orig"
-grep -v 'clickClearAllButton.connect' "$T/nkb.orig" >"$NKB"
-check "an anchor missing" "$(KNOWN="$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH") missing" run "$CLIP" buttons on)" "error the keyboard's files differ"
-check "an anchor missing: in the log" "$(count 'anchor connect: 0' "$DATA/clipboard.log")" "1"
-check "prepare names the anchor" "$(run "$CLIP" prepare)" "error anchor connect: 0"
-cp "$T/nkb.orig" "$NKB"
+# an anchor the binary does not find: nothing mounted
+touch "$T/noanchor"
+check "an anchor missing" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"
+check "an anchor missing: which one, in the log" "$(count 'the copies failed: anchor connect: 0' "$DATA/clipboard.log")" "1"
+check "an anchor missing: no service" "$([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "none"
+rm "$T/noanchor"
 
 # something else over the keyboard's files (another tool, or the research mod)
 mkdir -p "$T/other"
@@ -285,11 +239,6 @@ check "foreign: no buttons on" "$(run "$CLIP" buttons on)" "error foreign"
 check "foreign: no buttons off" "$(run "$CLIP" buttons off)" "error foreign"
 check "foreign: left alone" "$(tr '\n' '|' <"$T/calls.log") $(wc -l <"$T/mounts" | tr -d ' ')" " 1"
 "$T/bin/umount" "$QML"
-
-# ---- clear ----
-printf 'some text' >"$DATA/clip.txt"
-check "clear" "$(run "$CLIP" clear) $(stat -c %s "$DATA/clip.txt")" "ok cleared 0"
-check "clear: the file stays writable by all" "$(stat -c %a "$DATA/clip.txt")" "666"
 
 # ---- boot on|off, the copy, the app gone ----
 LINK=$T/initd/00_webocu_clipboard_autostart
@@ -324,7 +273,7 @@ printf '{"id":"%s"}\n' "$ID" >"$APP/appinfo.json"
 for bad in 'a;b' '.x' '-x' 'a b' "\$(id)"; do
     check "refuses '$bad'" "$(env APP_ID="$bad" $SHELL_UNDER_TEST "$CLIP" status)" "error bad id"
 done
-check "an unknown command" "$(run "$CLIP" frobnicate)" "error usage: clipboard.sh status | buttons on|off | boot on|off | clear"
+check "an unknown command" "$(run "$CLIP" frobnicate)" "error usage: clipboard.sh status | buttons on|off | boot on|off"
 
 [ "$fails" -eq 0 ] || {
     echo "$fails failed ($SHELL_UNDER_TEST)"

@@ -89,7 +89,7 @@ pub fn contains(r: &FRect, x: f32, y: f32) -> bool {
 }
 
 /// The glyphs (tools/glyphs.sh; Lucide's x, WebOCU Dock's app, common, look, about, Lucide's
-/// clipboard and eraser for this app).
+/// clipboard, eraser and qr-code for this app).
 fn glyph_png(name: &str) -> Option<&'static [u8]> {
     Some(match name {
         "x" => include_bytes!("../assets/icon-x.png"),
@@ -99,6 +99,7 @@ fn glyph_png(name: &str) -> Option<&'static [u8]> {
         "about" => include_bytes!("../assets/icon-about.png"),
         "clipboard" => include_bytes!("../assets/icon-clipboard.png"),
         "eraser" => include_bytes!("../assets/icon-eraser.png"),
+        "qr" => include_bytes!("../assets/icon-qr.png"),
         _ => return None,
     })
 }
@@ -252,6 +253,16 @@ impl Ui {
         if let Some(Some(t)) = self.glyphs.get(name) {
             self.draw(t, r, c, alpha);
         }
+    }
+
+    /// A picture of the caller's as a texture (the QR code), to draw with `picture`.
+    pub fn texture(&self, img: &Rgba) -> Tex {
+        tex(self.ren, img)
+    }
+
+    /// A texture as it is (no tint), in `r`.
+    pub fn picture(&self, t: &Tex, r: FRect, alpha: f32) {
+        self.draw(t, r, WHITE, alpha);
     }
 
     /// The panel's box: the webocu panels' gradient, a 1px line round it, rounded corners.

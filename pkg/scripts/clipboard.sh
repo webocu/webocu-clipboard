@@ -3,25 +3,26 @@
 # exec; the Homebrew Channel runs its init.d link at boot.
 #
 #   sh clipboard.sh status          last line "ok buttons=on|off|partial|foreign boot=on|off supported=yes|no"
-#   sh clipboard.sh buttons on|off  Copy and Paste in LG's keyboard, now (the keyboard restarts)
+#   sh clipboard.sh buttons on|off  Copy, QR and Paste in LG's keyboard and the service, now (the
+#                                   keyboard restarts)
 #   sh clipboard.sh boot on|off     the buttons at every TV start: an init.d link (on puts them in now too)
-#   sh clipboard.sh clear           empties the clipboard
 #   <link> (no argument)            at boot (run-parts): puts the buttons in, in the background
-#   sh clipboard.sh prepare         only the changed copies in WORK, nothing mounted (make lg-check)
 #
 # Every command prints its answer on the last line, "ok ..." or "error <why>", and exits 0: the
 # Homebrew Channel answers a non-zero exit with an error of its own, which the app would read as
 # "no root".
 #
-# How the buttons get in. LG's keyboard (MaliitServer) draws itself from QML files in
-# /usr/lib/maliit/plugins/qml. Those files are LG's and are not part of this app: "buttons on" copies
-# the folder to WORK (/tmp/<app id>), adds this app's own lines to two of the copies at lines that
-# must each be found exactly once (anchors), and mounts the copy over the folder. The keyboard's start
-# script gets the same treatment: a copy with this app's library (lib/libclipkbd.so, copied to WORK)
-# in LD_PRELOAD, mounted over LG's. Then the keyboard restarts. The library keeps the text of the
-# field being edited in WORK/field.txt; Copy puts it (up to 2048 bytes) into clip.txt in the app's
-# data folder, Paste types clip.txt into the field. Only TVs whose three files have a known md5
-# (KNOWN) are changed. The mounts last until the TV restarts or "buttons off".
+# The buttons. LG's keyboard (MaliitServer) draws itself from QML files in QML_DIR, which are LG's and
+# not part of this app. "buttons on" copies the folder to WORK (/tmp/<app id>) with the app's library,
+# has the app's binary put its lines into two of the copies and write a copy of the keyboard's start
+# script with the library in LD_PRELOAD (`webocu-clipboard --keyboard`, src/keyboard.rs: at lines it
+# must find once each, else it changes nothing), mounts both copies over LG's and restarts the
+# keyboard. Only TVs whose three files have a known md5 (KNOWN) are changed. The mounts last until the
+# TV restarts or "buttons off".
+#
+# The service is the app's binary as `--serve`, as root in the background (its pid in WORK/web.pid,
+# its log WORK/web.log): it holds the clipboard and the phone's page. It starts and stops with the
+# buttons; status starts it again when it is gone.
 #
 # The init.d link follows the other webocu apps: run-parts skips names with a dot and files without
 # the x bit, so the link is 00_<id with _ for every other character>_autostart and points at a 755
@@ -54,8 +55,8 @@ DATA=${DATA_ROOT:-/media/developer/apps/var/lib/webocu}/$APP_ID
 INITD=${INITD:-/var/lib/webosbrew/init.d}
 LINK=$INITD/00_${SAFE}_autostart
 COPY=$DATA/clipboard.sh
-CLIP=$DATA/clip.txt
 LOGF=$DATA/clipboard.log
+SETTINGS=$DATA/settings.json
 QML_DIR=${QML_DIR:-/usr/lib/maliit/plugins/qml}
 MALIIT_SH=${MALIIT_SH:-/lib/systemd/system/scripts/maliit-server.sh}
 WORK=${WORK:-/tmp/$APP_ID}
@@ -72,6 +73,9 @@ KNOWN=${KNOWN:-"2d3221f25314cb92296ff06b1b31a3a8 0d6ab50fd712a9dc8ee805bdfaebe68
 RFA=keyboard-common/RightFunctionArea.qml
 NKB=view-global/NormalKeyboard.qml
 MARK=.$APP_ID                           # in the QML copy: the mount is ours
+SERVE=$APP_DIR/webocu-clipboard         # the app's binary, which is the service as well
+PIDF=$WORK/web.pid
+WEBLOG=$WORK/web.log
 
 # The data folder. The app makes it at its start; when root makes it first, the app (its own user)
 # must still write there: open to all, with the sticky bit.
@@ -139,210 +143,13 @@ known() {
     done
 }
 
-# One of the two buttons: id, its signal's word, its label's index, the buttons left and right of it.
-button() {
-    cat <<EOF
-        ButtonBase {
-            id: $1Button
-            objectName: "$1Button"
-            buttonStyle: root.buttonStyle
-            text: root.clipLabel($3)
-            fontSizeMode: Text.Fit
-            onTtsService: root.ttsService(text)
-            onReleased: click$2Button()
-            width: (root.width - 2 * clipRow.spacing) * 0.3
-            height: style.right.cellHeight
-            onStateChanged: {
-                switch(state) {
-                    case "Focus":
-                    case "Select":
-                        root.setFocusInRow($1Button);
-                        break;
-                    default:
-                        break;
-                }
-            }
-            onExited:root.focusOut()
-
-            property int row: 3
-            KeyNavigation.up: (voiceButton.state !== "Disable") ? voiceButton : enterButton
-            KeyNavigation.left: $4
-EOF
-    [ -n "$5" ] && echo "            KeyNavigation.right: $5"
-    echo "        }"
-}
-
-# The lines this app adds. Written into WORK/snip/ for the awk below.
-write_snippets() {
-    d=$WORK/snip
-    mkdir -p "$d" || return 1
-    cat >"$d/signals" <<'EOF'
-    signal clickCopyButton()    // WebOCU Clipboard
-    signal clickPasteButton()   // WebOCU Clipboard
-
-    // WebOCU Clipboard: Copy (0) and Paste (1) in the language the keyboard is set to, English for a
-    // language not here. langCode is main.qml's, read as LeftFunctionArea reads it.
-    function clipLabel(i) {
-        var labels = {
-            "en": ["Copy", "Paste"],
-            "ru": ["Копировать", "Вставить"],
-            "de": ["Kopieren", "Einfügen"],
-            "es": ["Copiar", "Pegar"],
-            "fr": ["Copier", "Coller"],
-            "pl": ["Kopiuj", "Wklej"],
-            "sr": ["Копирај", "Налепи"],
-            "uk": ["Копіювати", "Вставити"]
-        };
-        var lang = typeof langCode === "string" ? langCode.substring(0, 2) : "";
-        return (labels[lang] || labels["en"])[i];
-    }
-EOF
-    cat >"$d/focusrow" <<'EOF'
-    function setFocusInRow(item) {   // WebOCU Clipboard
-        root.focusItem(item, clipRow.x + item.x + root.xOffset, clipRow.y + item.y + root.yOffset);
-    }
-
-EOF
-    cat >"$d/rowhead" <<'EOF'
-        /* Clear-All button, then Copy and Paste (WebOCU Clipboard) */
-        Row {
-        id: clipRow
-        width: root.width
-        height: style.right.cellHeight
-        spacing: style.right.cellSpace
-
-EOF
-    {
-        button copy Copy 0 clearAllButton pasteButton
-        echo
-        button paste Paste 1 copyButton ""
-        echo "        }"
-        echo
-    } >"$d/buttons"
-    cat >"$d/release" <<'EOF'
-            else if (isReleased && (copyButton.state === "Select"))
-                copyButton.state = "Focus";
-            else if (isReleased && (pasteButton.state === "Select"))
-                pasteButton.state = "Focus";
-EOF
-    cat >"$d/clipcut" <<'EOF'
-    // WebOCU Clipboard: the longest start of s that is at most max bytes of UTF-8, cut between characters
-    function clipCut(s, max) {
-        var bytes = 0;
-        for (var i = 0; i < s.length; i++) {
-            var c = s.charCodeAt(i);
-            var n = c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xD800 && c <= 0xDBFF) ? 4 : (c >= 0xDC00 && c <= 0xDFFF) ? 0 : 3;
-            if (bytes + n > max)
-                return s.substring(0, i);
-            bytes += n;
-        }
-        return s;
-    }
-
-EOF
-    cat >"$d/handlers" <<EOF
-            clickCopyButton.connect(function() {    // WebOCU Clipboard: the field's text into the clipboard
-                var get = new XMLHttpRequest();
-                get.onreadystatechange = function() {
-                    if (get.readyState !== XMLHttpRequest.DONE)
-                        return;
-                    var text = root.clipCut(get.responseText, 2048);
-                    if (text.length === 0)
-                        return;                     // an empty field leaves the clipboard as it is
-                    var put = new XMLHttpRequest();
-                    put.open("PUT", "file://$CLIP");
-                    put.send(text);
-                };
-                get.open("GET", "file://$WORK/field.txt");
-                get.send();
-            });
-            clickPasteButton.connect(function() {   // WebOCU Clipboard: the clipboard typed into the field
-                var get = new XMLHttpRequest();
-                get.onreadystatechange = function() {
-                    if (get.readyState === XMLHttpRequest.DONE && get.responseText.length > 0)
-                        root.textKeyPressed(root.clipCut(get.responseText, 2048));
-                };
-                get.open("GET", "file://$CLIP");
-                get.send();
-            });
-EOF
-}
-
-# RightFunctionArea.qml: Clear all shares its row with Copy and Paste. Every anchor must be met once.
-patch_rfa() { # in out
-    awk -v d="$WORK/snip" '
-    function emit(f,   l) { while ((getline l < f) > 0) out = out l "\n"; close(f) }
-    function t(x) { sub(/^[ \t]+/, "", x); sub(/[ \t\r]+$/, "", x); return x }
-    {
-        tl = t($0); out = ""
-        if (tl == "id: navRow" && t(prev) == "Row {") { n["navrow"]++; emit(d "/buttons"); printf "%s", out; out = "" }
-        printf "%s", pend
-        if (tl == "function setFocusIn(item) {") { n["focusin"]++; emit(d "/focusrow") }
-        if (tl == "/* Clear-All button */") { n["comment"]++; emit(d "/rowhead"); pend = out; prev = $0; next }
-        if (tl == "id: clearAllButton") { n["clear"]++; inclear = 1 }
-        line = $0
-        if (inclear && tl == "width: root.width") { n["width"]++; sub(/width: root\.width/, "width: (root.width - 2 * clipRow.spacing) * 0.4", line) }
-        if (inclear && tl == "root.setFocusIn(clearAllButton);") { n["focus"]++; sub(/setFocusIn/, "setFocusInRow", line) }
-        out = out line "\n"
-        if (tl == "signal clickClearAllButton()") { n["signals"]++; emit(d "/signals") }
-        if (inclear && tl == "KeyNavigation.up: (voiceButton.state !== \"Disable\") ? voiceButton : enterButton") {
-            n["up"]++; inclear = 0
-            match(line, /^[ \t]*/); out = out substr(line, 1, RLENGTH) "KeyNavigation.right: copyButton\n"
-        }
-        if (afterselect && tl == "clearAllButton.state = \"Focus\";") { n["release"]++; emit(d "/release") }
-        afterselect = (tl == "else if (isReleased && (clearAllButton.state === \"Select\"))")
-        pend = out; prev = $0
-    }
-    END {
-        printf "%s", pend
-        split("signals focusin comment clear width focus up navrow release", k, " ")
-        for (i in k) if (n[k[i]] != 1) { print "anchor " k[i] ": " (n[k[i]] + 0) > "/dev/stderr"; bad = 1 }
-        exit bad ? 3 : 0
-    }' "$1" >"$2"
-}
-
-# NormalKeyboard.qml: clipCut, and the two buttons wired to the files.
-patch_nkb() { # in out
-    awk -v d="$WORK/snip" '
-    function emit(f,   l) { while ((getline l < f) > 0) print l; close(f) }
-    function t(x) { sub(/^[ \t]+/, "", x); sub(/[ \t\r]+$/, "", x); return x }
-    {
-        tl = t($0)
-        if (tl == "function setFocusOut() {") { n["focusout"]++; emit(d "/clipcut") }
-        print
-        if (tl == "clickClearAllButton.connect(clearAllPressed);") { n["connect"]++; emit(d "/handlers") }
-    }
-    END {
-        split("focusout connect", k, " ")
-        for (i in k) if (n[k[i]] != 1) { print "anchor " k[i] ": " (n[k[i]] + 0) > "/dev/stderr"; bad = 1 }
-        exit bad ? 3 : 0
-    }' "$1" >"$2"
-}
-
-# The start script with the library in front of what LG preloads.
-patch_sh() { # in out
-    awk -v w="$WORK" '
-    /^export LD_PRELOAD=/ {
-        n++; v = substr($0, 19); gsub(/"/, "", v)
-        print "export CLIPKBD_DIR=" w "   # WebOCU Clipboard"
-        print "export LD_PRELOAD=\"" w "/libclipkbd.so " v "\""
-        next
-    }
-    { print }
-    END { if (n != 1) { print "anchor LD_PRELOAD: " (n + 0) > "/dev/stderr"; exit 3 } }' "$1" >"$2"
-}
-
-# The copies in WORK, ready to be mounted.
+# The copies in WORK, ready to be mounted: LG's keyboard folder (marked as ours), the library, and
+# the app's lines in the copies.
 prepare() {
-    mkdir -p "$WORK" && chmod 700 "$WORK" || return 1
-    rm -rf "$WORK/qml" "$WORK/snip"
-    cp -a "$QML_DIR" "$WORK/qml" && : >"$WORK/qml/$MARK" || return 1
-    write_snippets || return 1
-    patch_rfa "$QML_DIR/$RFA" "$WORK/qml/$RFA" 2>"$WORK/patch.err" &&
-        patch_nkb "$QML_DIR/$NKB" "$WORK/qml/$NKB" 2>>"$WORK/patch.err" &&
-        patch_sh "$MALIIT_SH" "$WORK/maliit-server.sh" 2>>"$WORK/patch.err" || return 1
-    chmod 755 "$WORK/maliit-server.sh"
-    cp "$APP_DIR/lib/libclipkbd.so" "$WORK/.libclipkbd.so" && mv -f "$WORK/.libclipkbd.so" "$WORK/libclipkbd.so"
+    mkdir -p "$WORK" && chmod 700 "$WORK" && rm -rf "$WORK/qml" &&
+        cp -a "$QML_DIR" "$WORK/qml" && : >"$WORK/qml/$MARK" &&
+        cp "$APP_DIR/lib/libclipkbd.so" "$WORK/.libclipkbd.so" && mv -f "$WORK/.libclipkbd.so" "$WORK/libclipkbd.so" &&
+        "$SERVE" --keyboard "$QML_DIR" "$MALIIT_SH" "$WORK" "$SETTINGS"
 }
 
 restart_keyboard() {
@@ -366,9 +173,27 @@ unmount_ours() {
     :
 }
 
-# ---- the commands ---------------------------------------------------------------------------------
+# ---- the service -----------------------------------------------------------------------------------
 
-boot_state() { link_ours && echo on || echo off; }
+# The service runs: the process in the pid file is the app's binary as the service.
+web_running() {
+    p=$(cat "$PIDF" 2>/dev/null) || return 1
+    tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline" | grep -qF -- "$SERVE --serve"
+}
+
+web_start() {
+    web_running && return 0
+    "$SERVE" --serve --app "$APP_ID" --settings "$SETTINGS" >"$WEBLOG" 2>&1 </dev/null &
+    echo $! >"$PIDF"
+    log "service: started (pid $!)"
+}
+
+web_stop() {
+    web_running && kill "$(cat "$PIDF")" && log "service: stopped"
+    rm -f "$PIDF"
+}
+
+# ---- the commands ---------------------------------------------------------------------------------
 
 answer() {
     b=$(buttons_state)
@@ -377,7 +202,7 @@ answer() {
     off) [ -n "$(known)" ] && sup=yes || sup=no ;;
     *) sup=no ;;
     esac
-    echo "ok buttons=$b boot=$(boot_state) supported=$sup"
+    echo "ok buttons=$b boot=$(link_ours && echo on || echo off) supported=$sup"
 }
 
 do_status() {
@@ -386,12 +211,17 @@ do_status() {
         [ "$(cat "$SELF")" != "$(cat "$COPY" 2>/dev/null)" ]; then
         put_copy && log "status: the copy updated"
     fi
+    [ "$(buttons_state)" = on ] && web_start
     answer
 }
 
 buttons_on() {
     case $(buttons_state) in
-    on) echo "ok already" && return 0 ;;
+    on)
+        web_start
+        echo "ok already"
+        return 0
+        ;;
     partial) unmount_ours && restart_keyboard ;;
     foreign)
         log "buttons on: something else is mounted over the keyboard's files"
@@ -405,21 +235,17 @@ buttons_on() {
         echo "error unsupported"
         return 0
     fi
-    if [ ! -f "$APP_DIR/lib/libclipkbd.so" ]; then
-        echo "error no $APP_DIR/lib/libclipkbd.so"
-        return 0
-    fi
-    if ! prepare; then
-        log "buttons on: the copies failed: $(tr '\n' ' ' <"$WORK/patch.err" 2>/dev/null)"
-        echo "error the keyboard's files differ"
+    if ! err=$(prepare 2>&1); then
+        log "buttons on: the copies failed: $(printf '%s' "$err" | tr '\n' ' ')"
+        echo "error the copies failed"
         return 0
     fi
     data_dir
-    [ -f "$CLIP" ] || : >"$CLIP"
-    chmod 666 "$CLIP"
+    web_start
     if ! $MOUNT --bind "$WORK/qml" "$QML_DIR" 2>"$WORK/mount.err" ||
         ! $MOUNT --bind "$WORK/maliit-server.sh" "$MALIIT_SH" 2>>"$WORK/mount.err"; then
         unmount_ours
+        web_stop
         log "buttons on: mount failed: $(tr '\n' ' ' <"$WORK/mount.err")"
         echo "error mount failed"
         return 0
@@ -427,6 +253,7 @@ buttons_on() {
     if ! restart_keyboard; then
         unmount_ours
         restart_keyboard
+        web_stop
         log "buttons on: the keyboard did not start with the change; taken out again"
         echo "error the keyboard did not start"
         return 0
@@ -442,6 +269,7 @@ buttons_off() {
     esac
     unmount_ours
     restart_keyboard
+    web_stop
     [ -f "$WORK/field.txt" ] && : >"$WORK/field.txt"
     if [ "$(buttons_state)" = off ]; then
         log "buttons off"
@@ -511,15 +339,6 @@ start() {
     log "boot: $(buttons_on)"
 }
 
-do_clear() {
-    if [ -f "$CLIP" ] && ! : >"$CLIP"; then
-        echo "error cannot write $CLIP"
-        return 0
-    fi
-    log "clipboard cleared"
-    echo "ok cleared"
-}
-
 case ${1:-boot} in
 status) do_status ;;
 buttons) do_buttons "${2:-}" ;;
@@ -539,11 +358,6 @@ boot)
     fi
     ;;
 start) start ;;
-clear) do_clear ;;
-prepare)
-    # only the changed copies in WORK, nothing mounted (make lg-check, the tests)
-    if prepare; then echo "ok prepared $WORK"; else echo "error $(tr '\n' ' ' <"$WORK/patch.err" 2>/dev/null | sed 's/ $//')"; fi
-    ;;
-*) echo "error usage: clipboard.sh status | buttons on|off | boot on|off | clear" ;;
+*) echo "error usage: clipboard.sh status | buttons on|off | boot on|off" ;;
 esac
 exit 0

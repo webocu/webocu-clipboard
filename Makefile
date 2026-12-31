@@ -1,5 +1,5 @@
 # =============================================================================
-#  WebOCU Clipboard - Copy and Paste in the on-screen keyboard of webOS TV, a native webOS app
+#  WebOCU Clipboard - Copy, Paste and text from a phone in the on-screen keyboard of webOS TV, a native webOS app
 #  (Rust + SDL2, a C library for the keyboard). Everything runs in the build container: docker and
 #  make are all the host needs.
 #
@@ -7,6 +7,7 @@
 #  make build                desktop binary + TV binary + keyboard library + ipk -> dist/
 #  make check                lint + tests + ARM build + keyboard library + ipk
 #  make shot STATE=on CLIP=long   simulator screenshot -> build/shot.png (no TV)
+#  make shot QR=http://192.168.1.98:11011/        the QR window -> build/shot.png
 #  make lg-check LG=<qml dir> LG_SH=<maliit-server.sh>   the keyboard change on a TV's own files
 #  make tv-add TV=ip         bind the TV once (asks for root's password); the TV targets need no TV= after
 #  make deploy               install + launch on the TV
@@ -25,8 +26,8 @@
 #
 #  Variables: TV_NAME=tv (the bound TV to use)  TV=<address> TV_PASS=<password>, which work without
 #             tv-add as well  TV_USER=root TV_PORT=22 (tv-add)
-#             KEYS, PREFS, NOROOT=1, STATE=on|off|unsupported|foreign, CLIP=text|long|empty (shot,
-#             sim)  K (tv-key)  LG, LG_SH, TRIED (lg-check)
+#             KEYS, PREFS, NOROOT=1, STATE=on|off|unsupported|foreign, CLIP=text|long|empty, QR=<link>
+#             (the QR window) (shot, sim)  K (tv-key)  LG, LG_SH, TRIED (lg-check)
 # =============================================================================
 
 SHELL := sh
@@ -69,6 +70,7 @@ PREFS    ?=
 NOROOT   ?=
 STATE    ?=
 CLIP     ?=
+QR       ?=
 K        ?= DOWN
 LG       ?=
 LG_SH    ?=
@@ -100,7 +102,7 @@ OBJDUMP = $(NDK)/bin/arm-webos-linux-gnueabi-objdump
 READELF = $(NDK)/bin/arm-webos-linux-gnueabi-readelf
 # The simulator: fonts from fixtures/ (make tv-fixtures) when there are some, else the image's.
 SIM_ARGS = --sim $(if $(wildcard fixtures/fs),fixtures,sample) $(if $(NOROOT),--noroot) $(if $(STATE),--state $(STATE)) \
-	$(if $(CLIP),--clip $(CLIP))
+	$(if $(CLIP),--clip $(CLIP)) $(if $(QR),--qr $(QR))
 
 .PHONY: arm build check clean deploy distclean fmt glyphs help hook host icons image ipk lg-check lint purge sdl \
 	shell shot sim test tv-add tv-close tv-fixtures tv-home tv-info tv-install tv-key tv-launch tv-list \
@@ -163,9 +165,9 @@ test: | $(STAMPS)/image ## unit tests (desktop), the keyboard library's (x86), t
 # every anchor met, qmllint clean, the md5 set for KNOWN; TRIED=<qml dir> shows the difference from a
 # change already tried on a TV. Only here, not in CI: the files are LG's.
 lg-check: private EXTRA = $(foreach d,$(sort $(abspath $(LG) $(dir $(LG_SH)) $(TRIED))),-v $(d):$(d):ro)
-lg-check: | $(STAMPS)/image ## the keyboard change tried on a TV's files: LG=<qml dir> LG_SH=<maliit-server.sh> [TRIED=<qml dir>]
+lg-check: host ## the keyboard change tried on a TV's files: LG=<qml dir> LG_SH=<maliit-server.sh> [TRIED=<qml dir>]
 	@[ -n "$(LG)" ] && [ -n "$(LG_SH)" ] || { echo "usage: make lg-check LG=<qml dir> LG_SH=<maliit-server.sh> [TRIED=<qml dir>]" >&2; exit 2; }
-	$(RUN) sh tools/lg-check.sh $(abspath $(LG)) $(abspath $(LG_SH)) $(if $(TRIED),$(abspath $(TRIED)))
+	$(RUN) sh tools/lg-check.sh $(HOST_BIN) $(abspath $(LG)) $(abspath $(LG_SH)) $(if $(TRIED),$(abspath $(TRIED)))
 
 # --- desktop -----------------------------------------------------------------------------------
 # The simulator: the app on the desktop, the TV played by made-up answers (NOROOT=1: no root either).
@@ -235,7 +237,7 @@ tv-key: | tv-home ## press a remote key K=UP|DOWN|LEFT|RIGHT|ENTER|BACK|EXIT|HOM
 tv-launch: | tv-home ## start the app, or bring the running one back (relaunch)
 	$(RUN) sh tools/tv.sh launch '{}'
 
-tv-log: | tv-home ## the app's log, clipboard.log, the keyboard library's log and the clipboard's size on the TV (read only)
+tv-log: | tv-home ## the app's log, clipboard.log, the service's and the keyboard library's logs on the TV (read only)
 	$(RUN) sh tools/tv.sh log $(JAIL_LOG)
 
 tv-shot: | tv-home ## screenshot of the TV -> build/tv.jpg (writes a file in the TV's /tmp)
