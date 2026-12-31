@@ -5,18 +5,20 @@
 //! keyboard's start script. The lines go in at lines of LG's files that must each be found exactly
 //! once (anchors); one missed or met twice changes nothing, and the answer (stderr, exit 3) names it.
 //!
-//!   keyboard-common/RightFunctionArea.qml   Clear all shares its row with Copy, QR and Paste (28, 26,
-//!                                           20, 26 % of it), with the remote's navigation and focus
-//!   view-global/NormalKeyboard.qml          what the buttons do: field.txt in <work dir> and the
-//!                                           service on 127.0.0.1:<webPort>; and the wait for a phone's
-//!                                           text, typed into the field
-//!   <work dir>/maliit-server.sh             the start script with <work dir>/libclipkbd.so first in
-//!                                           its LD_PRELOAD
+//!   keyboard-common/BottomArea.qml   Copy, QR and Paste left of the space bar, where the bottom row
+//!                                    has an empty cell under the left column (it holds More or Back
+//!                                    instead while the word predictions do), with the remote's
+//!                                    navigation and focus
+//!   view-global/NormalKeyboard.qml   what the buttons do: field.txt in <work dir> and the service on
+//!                                    127.0.0.1:<webPort>; and the wait for a phone's text, typed into
+//!                                    the field
+//!   <work dir>/maliit-server.sh      the start script with <work dir>/libclipkbd.so first in its
+//!                                    LD_PRELOAD
 
 use crate::prefs::Prefs;
 use std::os::unix::fs::PermissionsExt;
 
-pub const RFA: &str = "keyboard-common/RightFunctionArea.qml";
+pub const BOTTOM: &str = "keyboard-common/BottomArea.qml";
 pub const NKB: &str = "view-global/NormalKeyboard.qml";
 
 /// `--keyboard`: the copies in `work`, or none and why.
@@ -34,11 +36,11 @@ pub fn main(qml: &str, start: &str, work: &str, settings: &str) -> i32 {
 /// All three changed before any is written.
 fn write(qml: &str, start: &str, work: &str, service: &str) -> Result<(), String> {
     let read = |p: &str| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
-    let rfa = patch_rfa(&read(&format!("{qml}/{RFA}"))?)?;
+    let bottom = patch_bottom(&read(&format!("{qml}/{BOTTOM}"))?)?;
     let nkb = patch_nkb(&read(&format!("{qml}/{NKB}"))?, service, work)?;
     let sh = patch_start(&read(start)?, work)?;
     let put = |p: String, text: String| std::fs::write(&p, text).map_err(|e| format!("{p}: {e}"));
-    put(format!("{work}/qml/{RFA}"), rfa)?;
+    put(format!("{work}/qml/{BOTTOM}"), bottom)?;
     put(format!("{work}/qml/{NKB}"), nkb)?;
     put(format!("{work}/maliit-server.sh"), sh)?;
     std::fs::set_permissions(format!("{work}/maliit-server.sh"), std::fs::Permissions::from_mode(0o755))
@@ -69,79 +71,62 @@ impl Met {
     }
 }
 
-/// RightFunctionArea.qml: Clear all shares its row with Copy, QR and Paste. Each piece of the result
-/// is one line of LG's file with what goes in before and after it.
-fn patch_rfa(src: &str) -> Result<String, String> {
-    let mut met = Met::new(&["signals", "focusin", "comment", "clear", "width", "focus", "up", "navrow", "release"]);
-    let mut out: Vec<String> = Vec::new();
-    let (mut prev, mut in_clear, mut after_select) = ("", false, false);
+/// BottomArea.qml: the three buttons in the empty cell left of the space bar (a Rectangle, shown
+/// while More and Back are not), and the remote's way to them: down from the left column, left from
+/// the space bar, right from the last arrow.
+fn patch_bottom(src: &str) -> Result<String, String> {
+    let mut met = Met::new(&["signals", "focusin", "cell", "down", "space", "arrow"]);
+    let mut out = String::new();
     for line in src.split_inclusive('\n') {
-        let t = line.trim();
-        let mut piece = String::new();
-        match t {
-            // the three buttons before navRow's `Row {`, the line before this one
-            "id: navRow" if prev == "Row {" => {
-                met.hit("navrow");
-                let row = out.pop().unwrap_or_default();
-                out.push(buttons());
-                out.push(row);
-            }
+        let indent = &line[..line.len() - line.trim_start().len()];
+        match line.trim() {
             "function setFocusIn(item) {" => {
                 met.hit("focusin");
-                piece += FOCUS_ROW;
+                out += FOCUS_ROW;
+                out += line;
             }
-            "id: clearAllButton" => {
-                met.hit("clear");
-                in_clear = true;
+            r#"KeyNavigation.left: moreButton.state !== "Disable" ? moreButton : meetLeftBoundary()"# => {
+                met.hit("space");
+                out += &format!("{indent}KeyNavigation.left: spacingButton.visible ? pasteButton : (moreButton.state !== \"Disable\" ? moreButton : meetLeftBoundary())\n");
             }
-            _ => {}
+            r#"KeyNavigation.right: moreButton.state !== "Disable" ? moreButton : spaceButton"# => {
+                met.hit("arrow");
+                out += &format!("{indent}KeyNavigation.right: spacingButton.visible ? copyButton : (moreButton.state !== \"Disable\" ? moreButton : spaceButton)\n");
+            }
+            t => {
+                out += line;
+                match t {
+                    "signal pressBack()" => {
+                        met.hit("signals");
+                        out += SIGNALS;
+                    }
+                    "visible: !(showMoreButton || showBackButton)" => {
+                        met.hit("cell");
+                        out += &buttons();
+                    }
+                    "function setKeyNavigation(column) {" => {
+                        met.hit("down");
+                        out += DOWN;
+                    }
+                    _ => {}
+                }
+            }
         }
-        if t == "/* Clear-All button */" {
-            // the comment becomes the head of the row
-            met.hit("comment");
-            out.push(ROW_HEAD.to_string());
-            prev = t;
-            continue;
-        }
-        if in_clear && t == "width: root.width" {
-            met.hit("width");
-            piece += &line.replacen("width: root.width", "width: (root.width - 3 * clipRow.spacing) * 0.28", 1);
-        } else if in_clear && t == "root.setFocusIn(clearAllButton);" {
-            met.hit("focus");
-            piece += &line.replacen("setFocusIn", "setFocusInRow", 1);
-        } else {
-            piece += line;
-        }
-        if t == "signal clickClearAllButton()" {
-            met.hit("signals");
-            piece += SIGNALS;
-        }
-        if in_clear && t == r#"KeyNavigation.up: (voiceButton.state !== "Disable") ? voiceButton : enterButton"# {
-            met.hit("up");
-            in_clear = false;
-            let indent = &line[..line.len() - line.trim_start().len()];
-            piece += &format!("{indent}KeyNavigation.right: copyButton\n");
-        }
-        if after_select && t == r#"clearAllButton.state = "Focus";"# {
-            met.hit("release");
-            piece += RELEASE;
-        }
-        after_select = t == r#"else if (isReleased && (clearAllButton.state === "Select"))"#;
-        out.push(piece);
-        prev = t;
     }
-    met.check(out.concat())
+    met.check(out)
 }
 
-/// NormalKeyboard.qml: what the three buttons do, after Clear all's.
+/// NormalKeyboard.qml: what the three buttons do, in the bottom area's own block.
 fn patch_nkb(src: &str, service: &str, work: &str) -> Result<String, String> {
     let mut met = Met::new(&["connect"]);
     let mut out = String::new();
     for line in src.split_inclusive('\n') {
         out += line;
-        if line.trim() == "clickClearAllButton.connect(clearAllPressed);" {
+        if line.trim() == "onPressBack:root.setToDefault()" {
             met.hit("connect");
+            out += "        Component.onCompleted: {                    // WebOCU Clipboard\n";
             out += &HANDLERS.replace("$SERVICE", service).replace("$WORK", work);
+            out += "        }\n";
         }
     }
     met.check(out)
@@ -164,30 +149,28 @@ fn patch_start(src: &str, work: &str) -> Result<String, String> {
     met.check(out)
 }
 
-/// Copy, QR and Paste, and the end of the row Clear all begins.
+/// Copy, QR and Paste in a row that fills the empty cell.
 fn buttons() -> String {
-    [
-        button("copy", "Copy", "root.clipLabel(0)", "clearAllButton", "qrButton", "0.26"),
-        button("qr", "Qr", "\"QR\"", "copyButton", "pasteButton", "0.2"),
-        button("paste", "Paste", "root.clipLabel(1)", "qrButton", "", "0.26"),
-    ]
-    .join("\n")
-        + "        }\n\n"
+    ROW_HEAD.to_string()
+        + &[
+            button("copy", "Copy", "root.clipLabel(0)", "moveCursorRightButton", "qrButton", "0.36"),
+            button("qr", "Qr", "\"QR\"", "copyButton", "pasteButton", "0.28"),
+            button("paste", "Paste", "root.clipLabel(1)", "qrButton", "spaceButton", "0.36"),
+        ]
+        .join("\n")
+        + "            }\n"
 }
 
-/// One of the buttons: its id, its signal's word, its label, the buttons left and right of it (none:
-/// ""), its share of the row.
+/// One of the buttons: its id, its signal's word, its label, the buttons left and right of it, its
+/// share of the row.
 fn button(id: &str, word: &str, text: &str, left: &str, right: &str, share: &str) -> String {
-    let mut b = BUTTON
+    BUTTON
         .replace("$ID", id)
         .replace("$WORD", word)
         .replace("$TEXT", text)
         .replace("$LEFT", left)
-        .replace("$SHARE", share);
-    if !right.is_empty() {
-        b += &format!("            KeyNavigation.right: {right}\n");
-    }
-    b + "        }\n"
+        .replace("$RIGHT", right)
+        .replace("$SHARE", share)
 }
 
 const SIGNALS: &str = r#"    signal clickCopyButton()    // WebOCU Clipboard
@@ -213,54 +196,65 @@ const SIGNALS: &str = r#"    signal clickCopyButton()    // WebOCU Clipboard
     }
 "#;
 
-const FOCUS_ROW: &str = r#"    function setFocusInRow(item) {   // WebOCU Clipboard
-        root.focusItem(item, clipRow.x + item.x + root.xOffset, clipRow.y + item.y + root.yOffset);
+const FOCUS_ROW: &str = r#"    function setFocusInRow(item) {   // WebOCU Clipboard: a button in the cell left of the space bar
+        root.focusItem(item, spacingButton.x + clipRow.x + item.x + root.xOffset, spacingButton.y + clipRow.y + item.y + root.yOffset);
+        root.focusImage("");
     }
 
 "#;
 
-const ROW_HEAD: &str = r#"        /* Clear-All button, then Copy, QR and Paste (WebOCU Clipboard) */
-        Row {
-        id: clipRow
-        width: root.width
-        height: style.right.cellHeight
-        spacing: style.right.cellSpace
+const ROW_HEAD: &str = r#"
+            /* Copy, QR and Paste (WebOCU Clipboard) */
+            Row {
+                id: clipRow
+                width: parent.width
+                height: parent.height
+                spacing: style.bottom.navCellSpace
 
 "#;
 
-const BUTTON: &str = r#"        ButtonBase {
-            id: $IDButton
-            objectName: "$IDButton"
-            buttonStyle: root.buttonStyle
-            text: $TEXT
-            fontSizeMode: Text.Fit
-            onTtsService: root.ttsService(text)
-            onReleased: click$WORDButton()
-            width: (root.width - 3 * clipRow.spacing) * $SHARE
-            height: style.right.cellHeight
-            onStateChanged: {
-                switch(state) {
-                    case "Focus":
-                    case "Select":
-                        root.setFocusInRow($IDButton);
-                        break;
-                    default:
-                        break;
+const BUTTON: &str = r#"                ButtonBase {
+                    id: $IDButton
+                    objectName: "$IDButton"
+                    buttonStyle: style.panelButton
+                    text: $TEXT
+                    fontSizeMode: Text.Fit
+                    onTtsService: root.ttsService(text)
+                    onReleased: click$WORDButton()
+                    width: (parent.width - 2 * clipRow.spacing) * $SHARE
+                    height: parent.height
+                    onStateChanged: {
+                        switch(state) {
+                            case "Focus":
+                            case "Select":
+                                root.setFocusInRow($IDButton);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    onExited: root.focusOut()
+
+                    property int row: 4
+                    KeyNavigation.left: $LEFT
+                    KeyNavigation.right: $RIGHT
+                    Keys.onPressed: {
+                        if (event.key === Qt.Key_Up) {
+                            meetTopBoundary(-1);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Down) {
+                            meetBottomBoundary();
+                            event.accepted = true;
+                        }
+                    }
                 }
-            }
-            onExited:root.focusOut()
-
-            property int row: 3
-            KeyNavigation.up: (voiceButton.state !== "Disable") ? voiceButton : enterButton
-            KeyNavigation.left: $LEFT
 "#;
 
-const RELEASE: &str = r#"            else if (isReleased && (copyButton.state === "Select"))
-                copyButton.state = "Focus";
-            else if (isReleased && (qrButton.state === "Select"))
-                qrButton.state = "Focus";
-            else if (isReleased && (pasteButton.state === "Select"))
-                pasteButton.state = "Focus";
+const DOWN: &str = r#"        if (column === -1 && spacingButton.visible) {   // WebOCU Clipboard: down from the left column
+            copyButton.focus = true;
+            root.preColumn = 0;
+            return;
+        }
 "#;
 
 const HANDLERS: &str = r#"            clickCopyButton.connect(function() {    // WebOCU Clipboard: the field's text into the clipboard
@@ -317,41 +311,50 @@ mod tests {
 
     /// This test's own stand-ins for LG's files: only the lines the change looks for, in the order of
     /// LG's files, no LG code.
-    const RFA_IN: &str = r#"Item {
+    const BOTTOM_IN: &str = r#"Item {
     id: root
-    signal clickVoiceButton()
-    signal clickClearAllButton()
+    signal pressMore()
+    signal pressBack()
 
     function setFocusIn(item) {
         root.focusItem(item, item.x + root.xOffset, item.y + root.yOffset);
     }
 
-    Column {
+    Row {
+        id: row
         Rectangle {
-            width: root.width
+            id:spacingButton
+            visible: !(showMoreButton || showBackButton)
         }
 
-        /* Clear-All button */
         ButtonBase {
-            id: clearAllButton
-            width: root.width
-            onStateChanged: {
-                root.setFocusIn(clearAllButton);
-            }
-            KeyNavigation.up: (voiceButton.state !== "Disable") ? voiceButton : enterButton
+            id: moreButton
+            visible: showMoreButton || showBackButton
+            KeyNavigation.left: moveCursorRightButton
+            KeyNavigation.right: spaceButton
+        }
+
+        ButtonBase {
+            id: spaceButton
+            KeyNavigation.left: moreButton.state !== "Disable" ? moreButton : meetLeftBoundary()
+            KeyNavigation.right: moveCursorLeftButton
         }
 
         Row {
-            id: navRow
-            width: root.width
+            ButtonBase {
+                id: moveCursorLeftButton
+            }
+            RightButtonBase {
+                id: moveCursorRightButton
+                KeyNavigation.right: moreButton.state !== "Disable" ? moreButton : spaceButton
+            }
         }
     }
 
-    function released(isReleased) {
-        if (isReleased && (voiceButton.state === "Select"))
-            voiceButton.state = "Focus";
-        else if (isReleased && (clearAllButton.state === "Select"))
-            clearAllButton.state = "Focus";
+    function setKeyNavigation(column) {
+        if (column === -1 && moreButton.visible) {
+            moreButton.focus = true;
+        }
     }
 }
 "#;
@@ -360,9 +363,15 @@ mod tests {
     RightFunctionArea {
         id: rightFunctionArea
         Component.onCompleted: {
-            clickVoiceButton.connect(activateSTT);
             clickClearAllButton.connect(clearAllPressed);
         }
+    }
+
+    BottomArea {
+        id: bottomArea
+        onPressBack:root.setToDefault()
+
+        onMeetBottomBoundary: root.meetBottomBoundary()
     }
 }
 "#;
@@ -380,44 +389,78 @@ mod tests {
     }
 
     #[test]
-    fn the_row() {
-        let r = patch_rfa(RFA_IN).unwrap();
-        assert_eq!(line(&r, "signal clickCopyButton()"), line(&r, "signal clickClearAllButton()") + 1);
-        assert!(line(&r, "function setFocusInRow(item)") < line(&r, "function setFocusIn(item)"));
-        assert_eq!(count(&r, "Clear-All button */"), 0, "the comment is the row's head");
-        assert_eq!(line(&r, "id: clipRow"), line(&r, "Clear-All button, then Copy") + 2);
-        assert_eq!(count(&r, "width: (root.width - 3 * clipRow.spacing) * 0.28"), 1, "Clear all: 28 %");
-        assert_eq!((count(&r, "clipRow.spacing) * 0.26\n"), count(&r, "clipRow.spacing) * 0.2\n")), (2, 1));
-        assert_eq!(r.lines().filter(|l| l.trim() == "width: root.width").count(), 3, "only Clear all's changes");
-        assert_eq!(
-            (count(&r, "root.setFocusInRow(clearAllButton);"), count(&r, "root.setFocusIn(clearAllButton);")),
-            (1, 0)
+    fn left_of_the_space_bar() {
+        let b = patch_bottom(BOTTOM_IN).unwrap();
+        assert_eq!(line(&b, "signal clickCopyButton()"), line(&b, "signal pressBack()") + 1);
+        assert!(line(&b, "function setFocusInRow(item)") < line(&b, "function setFocusIn(item)"));
+        let (cell, more) = (line(&b, "id:spacingButton"), line(&b, "id: moreButton"));
+        let (row, copy, qr, paste) = (
+            line(&b, "id: clipRow"),
+            line(&b, "id: copyButton"),
+            line(&b, "id: qrButton"),
+            line(&b, "id: pasteButton"),
         );
-        assert_eq!(line(&r, "KeyNavigation.right: copyButton"), line(&r, "KeyNavigation.up: (voiceButton") + 1);
-        let (copy, qr, paste, nav) =
-            (line(&r, "id: copyButton"), line(&r, "id: qrButton"), line(&r, "id: pasteButton"), line(&r, "id: navRow"));
-        assert!(copy < qr && qr < paste && paste < nav, "Copy, QR and Paste before navRow");
-        for s in ["right: qrButton", "left: copyButton", "right: pasteButton", "left: qrButton"] {
-            assert_eq!(count(&r, &format!("KeyNavigation.{s}\n")), 1, "{s}");
-        }
-        let before: Vec<&str> = r.lines().skip(nav - 4).take(3).map(str::trim).collect();
-        assert_eq!(before, ["}", "", "Row {"], "the row closed before navRow's Row");
-        for b in ["copy", "qr", "paste"] {
-            assert_eq!(count(&r, &format!("{b}Button.state = \"Focus\";")), 1, "{b} lets go");
+        assert!(cell < row && row < copy && copy < qr && qr < paste && paste < more, "in the empty cell, in order");
+        let cell_end: Vec<&str> = b.lines().skip(more - 5).take(3).map(str::trim).collect();
+        assert_eq!(cell_end, ["}", "}", ""], "the row and the cell closed before More");
+        assert_eq!(count(&b, "spacing: style.bottom.navCellSpace"), 1, "as narrow as the arrows'");
+        assert_eq!(
+            (count(&b, "* 0.36\n"), count(&b, "* 0.28\n")),
+            (2, 1),
+            "Copy, QR and Paste: 36, 28 and 36 % of the cell"
+        );
+        for (from, to) in [
+            ("copy", "left: moveCursorRightButton"),
+            ("copy", "right: qrButton"),
+            ("qr", "left: copyButton"),
+            ("qr", "right: pasteButton"),
+            ("paste", "left: qrButton"),
+            ("paste", "right: spaceButton"),
+        ] {
+            assert_eq!(
+                count(&b, &format!("KeyNavigation.{to}\n")) - count(BOTTOM_IN, &format!("KeyNavigation.{to}\n")),
+                1,
+                "{from} {to}"
+            );
         }
         assert_eq!(
-            (count(&r, "text: root.clipLabel(0)"), count(&r, "text: root.clipLabel(1)"), count(&r, "text: \"QR\"")),
+            count(&b, "KeyNavigation.left: spacingButton.visible ? pasteButton : (moreButton"),
+            1,
+            "space: left to Paste"
+        );
+        assert_eq!(
+            count(&b, "KeyNavigation.right: spacingButton.visible ? copyButton : (moreButton"),
+            1,
+            "the arrow: on to Copy"
+        );
+        assert_eq!(count(&b, "meetLeftBoundary()"), 1, "the rest of the space bar's line as it was");
+        assert_eq!(
+            line(&b, "if (column === -1 && spacingButton.visible)"),
+            line(&b, "function setKeyNavigation(column)") + 1
+        );
+        assert_eq!(count(&b, "root.setFocusInRow("), 3);
+        assert_eq!(count(&b, "root.focusImage(\"\");"), 1, "no image of another button on them");
+        assert_eq!(count(&b, "buttonStyle: style.panelButton"), 3, "the look of the row's other buttons");
+        assert_eq!(count(&b, "meetTopBoundary(-1);"), 3, "up: the left column");
+        assert_eq!(
+            (count(&b, "text: root.clipLabel(0)"), count(&b, "text: root.clipLabel(1)"), count(&b, "text: \"QR\"")),
             (1, 1, 1)
         );
-        assert_eq!(count(&r, "signal click"), 5, "three signals more");
-        assert_eq!(r.lines().filter(|l| l.trim_start().starts_with('"') && l.contains("\": [")).count(), 8);
-        assert_eq!(count(&r, r#""ru": ["Коп.", "Вст."]"#), 1);
+        assert_eq!(count(&b, "signal click"), 3);
+        assert_eq!(b.lines().filter(|l| l.trim_start().starts_with('"') && l.contains("\": [")).count(), 8);
+        assert_eq!(count(&b, r#""ru": ["Коп.", "Вст."]"#), 1);
+        assert_eq!(count(&b, "voiceButton") + count(&b, "root.buttonStyle"), 0, "nothing of another file's");
     }
 
     #[test]
     fn the_handlers() {
         let n = patch_nkb(NKB_IN, SERVICE, WORK).unwrap();
-        assert_eq!(line(&n, "clickCopyButton.connect"), line(&n, "clickClearAllButton.connect") + 1);
+        assert!(line(&n, "id: bottomArea") < line(&n, "clickCopyButton.connect"), "in the bottom area's block");
+        assert_eq!(
+            line(&n, "Component.onCompleted: {                    // WebOCU Clipboard"),
+            line(&n, "onPressBack:") + 1
+        );
+        assert!(line(&n, "clickQrButton.connect") < line(&n, "onMeetBottomBoundary"));
         assert_eq!(count(&n, "Button.connect(function"), 3);
         assert_eq!(count(&n, "\"file:///tmp/webocu.clipboard/field.txt\""), 1, "Copy reads field.txt in WORK");
         assert_eq!(count(&n, "\"http://127.0.0.1:11011/clip\""), 2, "Copy and Paste: the service's clipboard");
@@ -427,6 +470,7 @@ mod tests {
         assert_eq!(count(&n, "root.textKeyPressed(get.responseText);"), 2, "Paste and a phone's text");
         assert_eq!(count(&n, "put.send(get.responseText);"), 1, "the whole field: the service cuts it");
         assert_eq!(count(&n, "$"), 0, "nothing left to fill in");
+        assert_eq!(n.matches('{').count(), n.matches('}').count(), "every block closed");
     }
 
     #[test]
@@ -438,14 +482,15 @@ mod tests {
 
     #[test]
     fn anchors_met_once_or_nothing() {
-        let twice =
-            RFA_IN.replacen("/* Clear-All button */", "/* Clear-All button */\n        /* Clear-All button */", 1);
-        assert_eq!(patch_rfa(&twice), Err("anchor comment: 2".into()));
-        let none = NKB_IN.replace("            clickClearAllButton.connect(clearAllPressed);\n", "");
+        let twice = BOTTOM_IN.replacen("signal pressBack()", "signal pressBack()\n    signal pressBack()", 1);
+        assert_eq!(patch_bottom(&twice), Err("anchor signals: 2".into()));
+        let none = NKB_IN.replace("        onPressBack:root.setToDefault()\n", "");
         assert_eq!(patch_nkb(&none, SERVICE, WORK), Err("anchor connect: 0".into()));
         assert_eq!(patch_start("exec x\n", WORK), Err("anchor LD_PRELOAD: 0".into()));
-        let no_up = RFA_IN.replace("            KeyNavigation.up", "            KeyNavigation.down");
-        assert_eq!(patch_rfa(&no_up), Err("anchor width: 2, anchor up: 0".into()), "the block never ends");
+        let other = BOTTOM_IN.replace("meetLeftBoundary()", "meetLeftEdge()");
+        assert_eq!(patch_bottom(&other), Err("anchor space: 0".into()));
+        let both = BOTTOM_IN.replace("    function setKeyNavigation(column) {\n", "");
+        assert_eq!(patch_bottom(&both), Err("anchor down: 0".into()));
     }
 
     /// The command: the copies written, the originals left as they are; qmllint reads them when there
@@ -462,7 +507,7 @@ mod tests {
         ] {
             std::fs::create_dir_all(d).unwrap();
         }
-        std::fs::write(qml.join(RFA), RFA_IN).unwrap();
+        std::fs::write(qml.join(BOTTOM), BOTTOM_IN).unwrap();
         std::fs::write(qml.join(NKB), NKB_IN).unwrap();
         std::fs::write(t.join("maliit-server.sh"), SH_IN).unwrap();
         std::fs::write(t.join("settings.json"), r#"{"webPort": 12000}"#).unwrap();
@@ -474,18 +519,18 @@ mod tests {
         assert_eq!(count(&nkb, &format!("\"file://{w}/field.txt\"")), 1);
         let sh = work.join("maliit-server.sh");
         assert_eq!(std::fs::metadata(&sh).unwrap().permissions().mode() & 0o777, 0o755);
-        assert_eq!(std::fs::read_to_string(qml.join(RFA)).unwrap(), RFA_IN, "the original untouched");
+        assert_eq!(std::fs::read_to_string(qml.join(BOTTOM)).unwrap(), BOTTOM_IN, "the original untouched");
         if let Ok(out) = std::process::Command::new("qmllint")
-            .arg(work.join("qml").join(RFA))
+            .arg(work.join("qml").join(BOTTOM))
             .arg(work.join("qml").join(NKB))
             .output()
         {
             assert!(out.status.success(), "qmllint: {}", String::from_utf8_lossy(&out.stderr));
         }
         std::fs::write(qml.join(NKB), "Item {}\n").unwrap();
-        std::fs::write(work.join("qml").join(RFA), "as it was\n").unwrap();
+        std::fs::write(work.join("qml").join(BOTTOM), "as it was\n").unwrap();
         assert_eq!(main(&s(&qml), &s(&t.join("maliit-server.sh")), &w, "/none"), 3);
-        assert_eq!(std::fs::read_to_string(work.join("qml").join(RFA)).unwrap(), "as it was\n", "nothing written");
+        assert_eq!(std::fs::read_to_string(work.join("qml").join(BOTTOM)).unwrap(), "as it was\n", "nothing written");
         std::fs::remove_dir_all(&t).unwrap();
     }
 }

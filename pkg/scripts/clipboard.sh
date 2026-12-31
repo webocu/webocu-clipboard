@@ -67,10 +67,10 @@ SYSTEMCTL=${SYSTEMCTL:-systemctl}
 GONE_WAIT=${GONE_WAIT:-15}
 TRIES=${TRIES:-10}
 KBD_WAIT=${KBD_WAIT:-120}
-# md5 of LG's keyboard-common/RightFunctionArea.qml, view-global/NormalKeyboard.qml and the start
-# script, one set a line, for each keyboard the change was made and tried on.
-KNOWN=${KNOWN:-"2d3221f25314cb92296ff06b1b31a3a8 0d6ab50fd712a9dc8ee805bdfaebe68e 3ca0c279fee632def590746652478cb7 webOS TV Lite 7.4, 04.42.26 (webOS Hub)"}
-RFA=keyboard-common/RightFunctionArea.qml
+# md5 of LG's keyboard-common/BottomArea.qml, view-global/NormalKeyboard.qml and the start script,
+# one set a line, for each keyboard the change was made and tried on.
+KNOWN=${KNOWN:-"c4fb94eb881188ec95cf11a2092644f9 0d6ab50fd712a9dc8ee805bdfaebe68e 3ca0c279fee632def590746652478cb7 webOS TV Lite 7.4, 04.42.26 (webOS Hub)"}
+BOTTOM=keyboard-common/BottomArea.qml
 NKB=view-global/NormalKeyboard.qml
 MARK=.$APP_ID                           # in the QML copy: the mount is ours
 SERVE=$APP_DIR/webocu-clipboard         # the app's binary, which is the service as well
@@ -137,7 +137,7 @@ buttons_state() {
 
 # The firmware's name when LG's three files are a known set (only while nothing is mounted over them).
 known() {
-    set -- "$(md5 "$QML_DIR/$RFA")" "$(md5 "$QML_DIR/$NKB")" "$(md5 "$MALIIT_SH")"
+    set -- "$(md5 "$QML_DIR/$BOTTOM")" "$(md5 "$QML_DIR/$NKB")" "$(md5 "$MALIIT_SH")"
     printf '%s\n' "$KNOWN" | while read -r a b c name; do
         [ "$a $b $c" = "$1 $2 $3" ] && { echo "$name"; break; }
     done
@@ -231,7 +231,7 @@ buttons_on() {
     esac
     fw=$(known)
     if [ -z "$fw" ]; then
-        log "buttons on: unknown keyboard files ($(md5 "$QML_DIR/$RFA") $(md5 "$QML_DIR/$NKB") $(md5 "$MALIIT_SH"))"
+        log "buttons on: unknown keyboard files ($(md5 "$QML_DIR/$BOTTOM") $(md5 "$QML_DIR/$NKB") $(md5 "$MALIIT_SH"))"
         echo "error unsupported"
         return 0
     fi

@@ -13,7 +13,7 @@ BIN=${1:?$USAGE}
 LG=${2:?$USAGE}
 SH=${3:?$USAGE}
 TRIED=${4:-}
-RFA=keyboard-common/RightFunctionArea.qml
+BOTTOM=keyboard-common/BottomArea.qml
 NKB=view-global/NormalKeyboard.qml
 T=$ROOT/build/lg-check
 rm -rf "$T"
@@ -21,11 +21,11 @@ mkdir -p "$T/work"
 cp -a "$LG" "$T/work/qml"
 "$BIN" --keyboard "$LG" "$SH" "$T/work" "$T/settings.json"
 echo "anchors: all met"
-qmllint "$T/work/qml/$RFA" "$T/work/qml/$NKB"
+qmllint "$T/work/qml/$BOTTOM" "$T/work/qml/$NKB"
 echo "qmllint: clean"
-echo "for KNOWN: $(md5sum "$LG/$RFA" "$LG/$NKB" "$SH" | cut -d' ' -f1 | tr '\n' ' ')<the firmware>"
+echo "for KNOWN: $(md5sum "$LG/$BOTTOM" "$LG/$NKB" "$SH" | cut -d' ' -f1 | tr '\n' ' ')<the firmware>"
 if [ -n "$TRIED" ]; then
-    for f in $RFA $NKB; do
+    for f in $BOTTOM $NKB; do
         echo "== $f: $TRIED -> this change"
         diff "$TRIED/$f" "$T/work/qml/$f" || true
     done

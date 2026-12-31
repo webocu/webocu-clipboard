@@ -50,14 +50,14 @@ chmod 755 "$APP/webocu-clipboard"
 : >"$T/mounts"
 : >"$T/running"
 
-RFA=$QML/keyboard-common/RightFunctionArea.qml
+BOTTOM=$QML/keyboard-common/BottomArea.qml
 NKB=$QML/view-global/NormalKeyboard.qml
-echo "// tools/test-clipboard.sh: a keyboard file" >"$RFA"
+echo "// tools/test-clipboard.sh: a keyboard file" >"$BOTTOM"
 echo "// tools/test-clipboard.sh: another keyboard file" >"$NKB"
 printf '#!/bin/sh\n# tools/test-clipboard.sh: a keyboard start script\nexec /usr/bin/MaliitServer\n' >"$SH"
 chmod 755 "$SH"
 md5() { md5sum "$1" | cut -d' ' -f1; }
-KNOWN_SET="$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH") the test's keyboard"
+KNOWN_SET="$(md5 "$BOTTOM") $(md5 "$NKB") $(md5 "$SH") the test's keyboard"
 
 cat >"$T/bin/mount" <<EOF
 #!/bin/sh
@@ -178,7 +178,7 @@ echo 'typed text' >"$WORK/field.txt"
 : >"$T/calls.log"
 check "buttons off" "$(run "$CLIP" buttons off)" "$OFF"
 check "off: the keyboard stopped, both unmounted, then started" "$(tr '\n' '|' <"$T/calls.log")" "stop maliit-server|umount $SH|umount $QML|restart maliit-server|"
-check "off: the keyboard's own files back" "$(md5 "$RFA") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
+check "off: the keyboard's own files back" "$(md5 "$BOTTOM") $(md5 "$NKB") $(md5 "$SH")" "${KNOWN_SET% the test*}"
 check "off: field.txt emptied" "$(stat -c %s "$WORK/field.txt")" "0"
 sleep 0.3
 check "off: the service stopped" "$([ -f "$WORK/web.pid" ] && echo pidfile) $(serving "$PID2") $(count "service: stopped" "$DATA/clipboard.log")" " no 1"
@@ -216,7 +216,7 @@ rm "$T/nomount"
 
 # not the keyboard it was made for
 check "unknown files: no buttons" "$(KNOWN="0 0 0 other" run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error unsupported 0"
-check "unknown files: the md5 in the log" "$(count "unknown keyboard files ($(md5 "$RFA")" "$DATA/clipboard.log")" "1"
+check "unknown files: the md5 in the log" "$(count "unknown keyboard files ($(md5 "$BOTTOM")" "$DATA/clipboard.log")" "1"
 mv "$APP/lib/libclipkbd.so" "$T/lib.so"
 check "no library" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"
 check "no library: in the log" "$(count 'the copies failed: cp: .*libclipkbd.so' "$DATA/clipboard.log")" "1"

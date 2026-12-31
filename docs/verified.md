@@ -26,14 +26,13 @@ QR code, the pairing: a right and a wrong code, 10 wrong codes an hour, the cook
 pairing off, several texts from one page, `/typed` to the newest request only, typing off); the
 settings (the code made once, shown on the first QR card only, kept by Reset); the QR card at the
 top, left and right, with and without the code, above the keyboard; Settings → Phone and its dialog.
-The keyboard change in the app's binary (`--keyboard`): the three buttons, the short labels, QR
+The keyboard change in the app's binary (`--keyboard`): the three buttons left of the space bar and the remote's way to them, the short labels, QR
 without waiting, `/typed`, the port from `settings.json`, an anchor met twice or not at all.
 `clipboard.sh` under busybox sh and dash: the copies, the service started and stopped. `make
-lg-check` on the webOS Hub's files: every anchor met, qmllint clean, the copies byte for byte the
-ones `clipboard.sh` made before the change moved into the binary.
+lg-check` on the webOS Hub's files: every anchor met, qmllint clean.
 
 **WebOCU Clipboard 0.2.0 on a webOS Hub:** the buttons switched off and on again with the new
 build (the earlier service stopped, the new one on port 11011); a phone paired with the code and
 sent several texts from one page; the panel's Clear.
 
-**Not yet on a TV:** Start with TV after a restart, password fields, LG's browser.
+**Not yet on a TV:** the buttons left of the space bar (0.2.2), Start with TV after a restart, password fields, LG's browser.

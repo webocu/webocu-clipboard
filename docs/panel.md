@@ -11,7 +11,7 @@ buttons.
 | Clear (eraser) | empties the clipboard; faint while it is empty |
 | ✕ | closes the app |
 | The clipboard | whether Copy and Paste are in the keyboard (or why not: not supported, changed by something else, no root), the clipboard's size, and the start of its text, five lines at most. While the clipboard is empty, a line on what to do |
-| Copy and Paste | puts Copy, QR and Paste into the keyboard, next to its clear button, or takes them out, with the service that holds the clipboard. The keyboard restarts, which takes a second or two |
+| Copy and Paste | puts Copy, QR and Paste into the keyboard, left of the space bar, or takes them out, with the service that holds the clipboard. The keyboard restarts, which takes a second or two |
 | Start with TV | the buttons go in at every boot (an init.d link); switching it on puts them in now too |
 
 In the keyboard, **Copy** puts the text of the field being typed in into the clipboard (up to 4096

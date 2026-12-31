@@ -1,6 +1,6 @@
 //! WebOCU Clipboard: Copy and Paste in the on-screen keyboard of a webOS TV, and text from a phone.
 //! The app changes LG's keyboard on the TV itself (scripts/clipboard.sh, as root through the Homebrew
-//! Channel): Copy, QR and Paste next to Clear all, and the app's library in the keyboard, which keeps
+//! Channel): Copy, QR and Paste left of the space bar, and the app's library in the keyboard, which keeps
 //! the text of the field being typed in. The clipboard is held in memory by the app's service
 //! (`--serve`, web.rs), which clipboard.sh starts with the buttons: Copy gives it the field's text,
 //! Paste types what it holds into the field, QR shows a link (the QR window, `{"qr":true}`) to a page

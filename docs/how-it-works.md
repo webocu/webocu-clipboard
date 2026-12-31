@@ -12,10 +12,10 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
   binary (`webocu-clipboard --keyboard`, `src/keyboard.rs`) adds this app's lines to two of the
   copies, and the script bind-mounts the copy over the folder. The lines go in at anchors: lines of
   LG's files that must each be found exactly once, else nothing is changed.
-  - `keyboard-common/RightFunctionArea.qml`: the row of the clear button (Clear all) gets Copy, QR
-    and Paste next to it (28 / 26 / 20 / 26 % of the row), with the remote's navigation and the
-    focus.
-  - `view-global/NormalKeyboard.qml`: what the three buttons do, through `XMLHttpRequest` to the
+  - `keyboard-common/BottomArea.qml`: Copy, QR and Paste left of the space bar, in the bottom row's
+    empty cell under the left column (36 / 28 / 36 % of it), with the remote's navigation and the
+    focus. While word predictions fill that cell with More or Back, the three buttons give way.
+  - `view-global/NormalKeyboard.qml`: what the three buttons do (in the bottom area's block), through `XMLHttpRequest` to the
     service on 127.0.0.1. Copy reads `field.txt` and sends it (the service keeps its first 4096
     bytes, cut between characters); Paste asks for the clipboard and types it into the field as the
     keyboard types a letter; QR asks the service for the QR window. One more request always waits on
@@ -24,7 +24,7 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
   Copy and Paste are labelled in the language the keyboard is set to (`langCode`, which LG's own
   `LeftFunctionArea.qml` reads too), short to fit: English, Russian, German, Spanish, French,
   Polish, Serbian or Ukrainian, English for the others.
-  Before anything is changed, the md5 of `RightFunctionArea.qml`, `NormalKeyboard.qml` and the
+  Before anything is changed, the md5 of `BottomArea.qml`, `NormalKeyboard.qml` and the
   keyboard's start script must be a set the change was tried on (`KNOWN` in `clipboard.sh`); on
   any other firmware the panel says "not supported". `make lg-check` tries the change on a TV's
   files copied off it beforehand: every anchor, then qmllint.
