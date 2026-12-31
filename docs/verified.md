@@ -36,4 +36,9 @@ build (the earlier service stopped, the new one on port 11011); a phone paired w
 sent several texts from one page; the panel's Clear. Then the buttons left of the space bar (with
 text labels, before the icons): the keyboard came up with them and QR was pressed from it.
 
-**Not yet on a TV:** the keyboard's icons, the QR corner, the update at the app's start, Start with TV after a restart, password fields, LG's browser.
+**The update at the app's start, on a webOS Hub:** the package installed over the one whose buttons
+were on (the keyboard and the service still the old binary's); the app's first start switched the
+buttons off and on again with the new binary, the service started again on port 11011, and a second
+`status` changed nothing.
+
+**Not yet on a TV:** the keyboard's icons, the QR corner, Start with TV after a restart, password fields, LG's browser.
