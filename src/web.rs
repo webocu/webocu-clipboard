@@ -23,6 +23,10 @@
 //!     POST   /         a phone's text, as often as it likes: into the clipboard, and to the keyboard
 //!                      when Settings -> appPhoneType is on; without the cookie, refused (401)
 //!
+//! Typing: the keyboard with the app's buttons waits on /typed and types the text itself. When none
+//! waits (a keyboard the app does not change), the text goes to the field through the TV's input
+//! method (ime_type: com.webos.service.ime/insertText).
+//!
 //! Pairing (Settings -> appPairing, on by default): a phone types the TV's code (six digits, Settings
 //! -> Phone) once, and its browser keeps the phones' key (128 bits, which nobody guesses) from then on;
 //! Forget phones in Settings makes a new code and key. A code is tried FAILS_AN_HOUR times an hour at
@@ -57,6 +61,8 @@ const LOCAL_CONNS: usize = 32;
 pub const QR_LIFE: Duration = Duration::from_secs(300);
 /// How long the keyboard's /typed waits before it asks again.
 const TYPED_WAIT: Duration = Duration::from_secs(50);
+/// How long a remote keyboard is registered with the input method before insertText.
+const IME_SETTLE: Duration = Duration::from_secs(1);
 /// Wrong pairing codes in an hour; after them the form waits until the hour is over.
 const FAILS_AN_HOUR: usize = 10;
 const HOUR: Duration = Duration::from_secs(3600);
@@ -79,6 +85,8 @@ pub struct Config {
     pub host: Option<String>,
     /// settings.json: pairing, typing, the code and the key; None: the defaults (pairing on, no code).
     pub settings: Option<String>,
+    /// Types a phone's text when no keyboard waits on /typed (ime_type on the TV).
+    pub ime: fn(String),
 }
 
 /// The QR code up last: the address it shows, until when, and whether a phone has sent since.
@@ -103,9 +111,10 @@ struct State {
     links: u64,
     /// When wrong pairing codes came, this hour.
     fails: Vec<Instant>,
-    /// The texts to type so far and the last of them; the newest /typed waiting.
+    /// The texts to type so far and the last of them; the newest /typed waiting, and how many wait.
     typed: (u64, String),
     waiter: u64,
+    waiting: usize,
 }
 
 pub struct Service {
@@ -186,6 +195,7 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
         launch: launch_cmd(app_id, "qr"),
         host: None,
         settings: Some(settings.to_string()),
+        ime: ime_type,
     };
     // The service before this one (clipboard.sh starts it again after an update) may still hold the
     // port for a moment.
@@ -262,18 +272,47 @@ fn app_running(proc_dir: &std::path::Path, comm: &str) -> bool {
     })
 }
 
-/// The TV's screen is on (tvpower says Active), or the TV does not say.
-fn screen_lit() -> bool {
-    // luna-send writes nothing into a pipe on this firmware; a variable takes its reply.
-    let cmd =
-        "r=$(luna-send -n 1 luna://com.webos.service.tvpower/power/getPowerState '{}' </dev/null 2>&1); echo \"$r\"";
-    let out = Command::new("/bin/sh").args(["-c", cmd]).stdin(Stdio::null()).output();
+/// One luna-send call's reply as JSON (Null: none). luna-send writes nothing into a pipe on this
+/// firmware; a variable takes its reply.
+fn luna(url: &str, payload: &str) -> serde_json::Value {
+    let cmd = "r=$(luna-send -n 1 -w 5000 \"$1\" \"$2\" </dev/null 2>&1); echo \"$r\"";
+    let out = Command::new("/bin/sh").args(["-c", cmd, "sh", url, payload]).stdin(Stdio::null()).output();
     let reply = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     let json = reply.find('{').map_or("", |i| &reply[i..]);
-    match serde_json::from_str::<serde_json::Value>(json.trim()).ok().and_then(|v| v.get("state").cloned()) {
+    serde_json::from_str(json.trim()).unwrap_or_default()
+}
+
+/// The TV's screen is on (tvpower says Active), or the TV does not say.
+fn screen_lit() -> bool {
+    match luna("luna://com.webos.service.tvpower/power/getPowerState", "{}").get("state") {
         Some(state) => state == "Active",
         None => true,
     }
+}
+
+/// A phone's text into the field that has the focus, through the TV's input method, in the
+/// background. insertText typed only while a remote keyboard was registered (tried on a webOS Hub),
+/// so one is, for the moment of the call. Without a field in focus nothing is typed.
+fn ime_type(text: String) {
+    std::thread::spawn(move || {
+        let remote = Command::new("luna-send")
+            .args(["-i", "luna://com.webos.service.ime/registerRemoteKeyboard", r#"{"subscribe":true}"#])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        std::thread::sleep(IME_SETTLE);
+        let payload = serde_json::json!({ "text": text, "replace": false }).to_string();
+        let reply = luna("luna://com.webos.service.ime/insertText", &payload);
+        if let Ok(mut r) = remote {
+            let _ = r.kill();
+            let _ = r.wait();
+        }
+        match reply.get("returnValue") {
+            Some(serde_json::Value::Bool(true)) => log!("typed through the input method: {} B", text.len()),
+            _ => log!("the input method did not type it: {}", reply.get("errorText").unwrap_or(&reply)),
+        }
+    });
 }
 
 /// Takes the listener's connections, each on a thread of its own.
@@ -298,6 +337,7 @@ impl Service {
             fails: Vec::new(),
             typed: (0, String::new()),
             waiter: 0,
+            waiting: 0,
         };
         Service {
             cfg,
@@ -444,18 +484,21 @@ impl Service {
     fn typed(&self) -> Response {
         let mut s = self.state.lock().unwrap();
         s.waiter += 1;
+        s.waiting += 1;
         let (me, seen) = (s.waiter, s.typed.0);
         let until = Instant::now() + TYPED_WAIT;
-        loop {
+        let r = loop {
             if s.typed.0 != seen {
-                return if s.waiter == me { Response::text(200, s.typed.1.clone()) } else { Response::empty(204) };
+                break if s.waiter == me { Response::text(200, s.typed.1.clone()) } else { Response::empty(204) };
             }
             let now = Instant::now();
             if now >= until {
-                return Response::empty(204);
+                break Response::empty(204);
             }
             s = self.changed.wait_timeout(s, until - now).unwrap().0;
-        }
+        };
+        s.waiting -= 1;
+        r
     }
 
     /// The page: the pairing code's form until the phone is paired (or pairing is off).
@@ -487,10 +530,15 @@ impl Service {
         if let Some(l) = &mut s.link {
             l.sent = true;
         }
+        let by_ime = phone.typing && s.waiting == 0;
         if phone.typing {
-            s.typed = (s.typed.0 + 1, text);
+            s.typed = (s.typed.0 + 1, text.clone());
         }
         self.changed.notify_all();
+        drop(s);
+        if by_ime {
+            (self.cfg.ime)(text);
+        }
         Response::empty(204)
     }
 
@@ -773,6 +821,7 @@ mod tests {
             launch: vec!["true".into()],
             host: Some("10.0.0.2".into()),
             settings,
+            ime: |_| {},
         }))
     }
 
@@ -955,8 +1004,17 @@ mod tests {
 
     #[test]
     fn the_keyboard_types_a_phones_text() {
+        static IME: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let file = settings("typed", r#"{"appPairing": false}"#);
-        let s = service(Some(file.clone()), Duration::from_secs(60));
+        let s = Arc::new(Service::new(Config {
+            port: 11011,
+            limit: 16,
+            link_life: Duration::from_secs(60),
+            launch: vec![],
+            host: Some("10.0.0.2".into()),
+            settings: Some(file.clone()),
+            ime: |t| IME.lock().unwrap().push(t),
+        }));
         let wait = |n: u64| {
             let svc = s.clone();
             let t = std::thread::spawn(move || svc.handle(&req("GET", "/typed", ""), true));
@@ -969,11 +1027,17 @@ mod tests {
         assert_eq!(s.handle(&req("POST", "/", "hi"), false).code, 204);
         let (a, b) = (older.join().unwrap(), newer.join().unwrap());
         assert_eq!((a.code, b.code, b.body.as_slice()), (204, 200, &b"hi"[..]), "the newest wait types it, once");
+        assert!(IME.lock().unwrap().is_empty(), "a keyboard waited: not through the input method");
+        // No keyboard waits (one the app does not change): the input method types it.
+        assert_eq!(s.state.lock().unwrap().waiting, 0);
+        assert_eq!(s.handle(&req("POST", "/", "solo"), false).code, 204);
+        assert_eq!(*IME.lock().unwrap(), ["solo"]);
         // Typing off: the clipboard alone.
         std::fs::write(&file, r#"{"appPairing": false, "appPhoneType": false}"#).unwrap();
         let typed = s.state.lock().unwrap().typed.0;
         assert_eq!(s.handle(&req("POST", "/", "quiet"), false).code, 204);
         assert_eq!(s.state.lock().unwrap().typed.0, typed);
+        assert_eq!(IME.lock().unwrap().len(), 1, "nor through the input method");
         assert_eq!(s.handle(&req("GET", "/clip", ""), true).body, b"quiet");
         let _ = std::fs::remove_file(file);
     }
@@ -988,6 +1052,7 @@ mod tests {
             launch: vec![],
             host: None,
             settings: None,
+            ime: |_| {},
         }));
         let r = s.handle(&req("GET", "/qr", ""), true);
         match tv_ip() {

@@ -4,7 +4,7 @@ Adds Copy, Paste and QR to the on-screen keyboard of a webOS TV: copy the text o
 and paste it into a field of another, or send a text from a phone. A small panel shows what is in the
 clipboard and switches the buttons. Root is required.
 
-![Copy and Paste in the keyboard](docs/images/keyboard.png)
+![Copy, QR and Paste in the keyboard](docs/images/keyboard.png)
 
 ![The main panel](docs/images/panel.png)
 

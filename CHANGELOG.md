@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   corner of the screen opens the QR code over any app. It needs no change to the keyboard, so it
   also works where the keyboard's buttons cannot be added; Start with TV then starts the service
   alone.
+- On a keyboard the app does not change, a phone's text is typed into the field through the TV's
+  input method.
 
 ### Changed
 

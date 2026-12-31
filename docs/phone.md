@@ -19,6 +19,9 @@ any keyboard, because the keyboard is not changed. The TV closes the circle's wi
 (about every two minutes, and when an app starts); it is back a second or two later. With Start with
 TV on, the circle comes back after a restart too.
 
+On such a keyboard the phone's text is typed into the field that has the focus through the TV's
+input method, a second after it is sent.
+
 ## Pairing
 
 The first time, the page asks for the TV's code: six digits, shown above the first QR code and always

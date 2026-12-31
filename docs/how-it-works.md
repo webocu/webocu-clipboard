@@ -20,6 +20,10 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
     bytes, cut between characters); Paste asks for the clipboard and types it into the field as the
     keyboard types a letter; QR asks the service for the QR window. One more request always waits on
     the service (`/typed`, answered within a minute, then asked again) and types what a phone sends.
+    When no keyboard waits there (one the app does not change), the service types the text itself
+    through the TV's input method: it registers as a remote keyboard
+    (`com.webos.service.ime/registerRemoteKeyboard`) for a second, calls `insertText` and lets go;
+    insertText typed nothing without that registration when it was tried.
 
   The buttons are images (Lucide glyphs in `assets/keys`, in the binary): it writes them next to
   the copies, one size for each of the keyboard's resolutions and a dark one for the focus, which

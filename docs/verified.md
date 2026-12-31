@@ -41,4 +41,8 @@ were on (the keyboard and the service still the old binary's); the app's first s
 buttons off and on again with the new binary, the service started again on port 11011, and a second
 `status` changed nothing.
 
-**Not yet on a TV:** the keyboard's icons, the QR corner, Start with TV after a restart, password fields, LG's browser.
+**The icons on a webOS Hub:** Copy, QR and Paste as images left of the space bar, the focused one
+dark on light as LG's own keys (`docs/images/keyboard.png` is that screenshot).
+
+**Not yet on a TV:** a phone's text through the input method from the service (the same calls by
+hand typed into a field), the QR corner, Start with TV after a restart, password fields, LG's browser.

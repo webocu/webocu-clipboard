@@ -370,6 +370,7 @@ mod tests {
             launch: vec![],
             host: Some("10.0.0.2".into()),
             settings: Some(settings.to_string_lossy().into_owned()),
+            ime: |_| {},
         }));
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
