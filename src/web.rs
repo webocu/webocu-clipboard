@@ -36,7 +36,9 @@
 //!
 //! Settings -> Phone -> appCorner: while it is on, the service launches the app with {"corner":true}
 //! whenever no app process runs and the screen is lit (keep_corner): the TV closes overlays (about two
-//! minutes after a launch, and when a full-screen app starts), and the corner comes back.
+//! minutes after a launch, and when a full-screen app starts), and the corner comes back. The first
+//! launch, before the app was ever seen running, adds "intro" (the circle's start); the relaunches
+//! come back quietly.
 
 use crate::prefs::Prefs;
 use crate::strings::t_in;
@@ -192,7 +194,7 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
         port: prefs.service("webPort") as u16,
         limit: prefs.service("clipLimit") as usize,
         link_life: QR_LIFE,
-        launch: launch_cmd(app_id, "qr"),
+        launch: launch_cmd(app_id, serde_json::json!({ "qr": true })),
         host: None,
         settings: Some(settings.to_string()),
         ime: ime_type,
@@ -214,35 +216,43 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
         }
     };
     log!("serving on port {} for {app_id}: texts up to {} B", cfg.port, cfg.limit);
-    let (launch, settings) = (launch_cmd(app_id, "corner"), settings.to_string());
-    std::thread::spawn(move || keep_corner(&launch, &settings));
+    let (app, settings) = (app_id.to_string(), settings.to_string());
+    std::thread::spawn(move || keep_corner(&app, &settings));
     run(listener, Arc::new(Service::new(cfg)));
     0
 }
 
-/// luna-send's launch of the app with {"<param>":true}.
-fn launch_cmd(app_id: &str, param: &str) -> Vec<String> {
-    let launch = serde_json::json!({ "id": app_id, "params": { param: true } }).to_string();
+/// luna-send's launch of the app with these params.
+fn launch_cmd(app_id: &str, params: serde_json::Value) -> Vec<String> {
+    let launch = serde_json::json!({ "id": app_id, "params": params }).to_string();
     ["luna-send", "-n", "1", "luna://com.webos.service.applicationmanager/launch", &launch].map(String::from).to_vec()
 }
 
 /// Settings -> Phone -> appCorner: the app launched with {"corner":true} whenever none of its
 /// processes runs (the service and --keyboard are not the app) and the screen is lit (a launch under
-/// a dark screen would light it).
-fn keep_corner(launch: &[String], settings: &str) {
+/// a dark screen would light it); with "intro" too while the app was never seen running.
+fn keep_corner(app_id: &str, settings: &str) {
     let comm = app_comm();
     let mut launched: Option<Instant> = None;
+    let mut seen = false;
     loop {
         std::thread::sleep(CORNER_LOOK);
         if !Prefs::load(Some(settings.to_string())).on("appCorner")
             || launched.is_some_and(|t| t.elapsed() < CORNER_LAUNCHED)
-            || app_running(std::path::Path::new("/proc"), &comm)
-            || !screen_lit()
         {
             continue;
         }
-        log!("the corner: launched");
+        if app_running(std::path::Path::new("/proc"), &comm) {
+            seen = true;
+            continue;
+        }
+        if !screen_lit() {
+            continue;
+        }
+        log!("the corner: launched{}", if seen { "" } else { ", the start circle" });
         launched = Some(Instant::now());
+        let launch = launch_cmd(app_id, serde_json::json!({ "corner": true, "intro": !seen }));
+        seen = true;
         if let Some((cmd, args)) = launch.split_first() {
             let st =
                 Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -999,7 +1009,8 @@ mod tests {
         assert!(app_running(&t, comm), "the app, with its launch params");
         assert!(!app_running(&t.join("none"), comm), "no /proc: none");
         std::fs::remove_dir_all(&t).unwrap();
-        assert_eq!(launch_cmd("a.b", "corner")[4], r#"{"id":"a.b","params":{"corner":true}}"#);
+        let corner = launch_cmd("a.b", serde_json::json!({ "corner": true, "intro": false }));
+        assert_eq!(corner[4], r#"{"id":"a.b","params":{"corner":true,"intro":false}}"#);
     }
 
     #[test]

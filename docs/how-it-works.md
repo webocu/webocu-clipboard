@@ -67,12 +67,16 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
 - **The QR corner** (Settings → Phone → QR in the corner, off by default) needs no change to the
   keyboard. With it on, the app's window stays when the panel or the QR card closes: still
   transparent, without the focus, taking the pointer only in a 96 px square at the top-left corner
-  (its input region). The pointer there shows a circle with the QR glyph; a click asks the service
-  for a code (`/qr?here`, no launch) and shows the card in the same window. A relaunch while the
+  (its input region). The pointer resting there half a second, as in Shades' corner, asks the
+  service for a code (`/qr?here`, no launch) and shows the card in the same window; a ring with the
+  QR glyph (its outline only) grows meanwhile, and a click does it at once. After the card or the
+  panel the corner waits until the pointer has left it. A relaunch while the
   corner is up is the keyboard's QR button when the service has made a new code since (the count in
   `/qr/url`'s X-Version), else the launcher: the panel. The TV closes overlays (about two minutes
   after a launch, and when a full-screen app starts); the service then launches the app again with
-  `{"corner":true}`, while the screen is lit. The service runs with the buttons, or alone
+  `{"corner":true}`, while the screen is lit. At the corner's start the ring shows whole for half a
+  second and shrinks into the corner, as Shades' ring: after the panel or the QR card, and at the
+  service's first launch (`"intro":true`), not at its relaunches. The service runs with the buttons, or alone
   (`clipboard.sh web on`, and at boot with Start with TV where the buttons cannot go in). WebOCU
   Shades also takes the pointer at the top-left corner: with both on, the window on top gets it.
 - **Switching** is `clipboard.sh buttons on|off`: the two mounts and the service, then `systemctl

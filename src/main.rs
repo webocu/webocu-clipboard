@@ -15,7 +15,8 @@
 //! and SDL2): one full-screen transparent overlay window. With Settings -> Phone -> QR in the corner
 //! on, the window stays when the panel or the QR card closes, as the corner (corner.rs): a circle at
 //! the top-left under the pointer, which brings up the QR card; the service launches the app again
-//! with {"corner":true} when the TV has closed it.
+//! with {"corner":true} when the TV has closed it ({"intro":true} as well the first time: the circle
+//! shows and shrinks into the corner).
 //!
 //!   webocu-clipboard [params-json]                                   on the TV ({"qr":true}: the QR
 //!                                                                    window, {"corner":true}: the
@@ -92,6 +93,8 @@ struct Opts {
     qr: Option<String>,
     /// The corner: the launch params' "corner" (the service's keeper), or --corner.
     corner: bool,
+    /// The corner's start circle at a launch: the launch params' "intro" (the keeper's first launch).
+    intro: bool,
     serve: bool,
     app: Option<String>,
     settings: Option<String>,
@@ -100,7 +103,7 @@ struct Opts {
 }
 
 /// The command line. The app manager passes the launch params as JSON: {"qr":true} or
-/// {"corner":true} from the service.
+/// {"corner":true[,"intro":true]} from the service.
 fn parse_args(args: &[String]) -> Opts {
     let mut o = Opts::default();
     let mut i = 0;
@@ -148,6 +151,7 @@ fn parse_args(args: &[String]) -> Opts {
                     o.qr = Some(String::new());
                 }
                 o.corner |= params.get("corner").is_some();
+                o.intro |= params.get("intro").and_then(serde_json::Value::as_bool).unwrap_or(false);
             }
             "--shot" => {
                 o.shot = Some((next.unwrap_or_else(|| "shot.png".into()), args[(i + 2).min(args.len())..].to_vec()));
@@ -1110,6 +1114,9 @@ fn main() {
     // The panel or the QR card, then the corner while Settings -> QR in the corner is on.
     let corner_on = || on_tv && !shot && Prefs::load(prefs_path.clone()).on("appCorner");
     let mut seen = if mode == Mode::Corner { source.qr_serial().unwrap_or(0) } else { 0 };
+    // The corner's start ring: at the keeper's first launch, and after the panel or the QR card.
+    let mut intro = opts.intro;
+    let mut back = false;
     let mut first = true;
     loop {
         if !first {
@@ -1159,7 +1166,8 @@ fn main() {
                     save_png(ren, out);
                     break;
                 }
-                match corner::run(&mut ui, ren, &source, corner_on, &mut seen) {
+                // After the panel or the card (the start ring then), not until the pointer has left.
+                match corner::run(&mut ui, ren, &source, corner_on, &mut seen, intro, !back) {
                     corner::Next::Qr => mode = Mode::Qr,
                     corner::Next::Panel => mode = Mode::Panel,
                     corner::Next::Quit => break,
@@ -1171,6 +1179,8 @@ fn main() {
             break;
         }
         mode = Mode::Corner;
+        intro = true;
+        back = true;
     }
     log!("exit");
     // The textures go before their renderer (see run_panel).

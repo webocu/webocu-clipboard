@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Settings → Phone → QR in the corner (off by default): a circle under the pointer at the top-left
-  corner of the screen opens the QR code over any app. It needs no change to the keyboard, so it
+- Settings → Phone → QR in the corner (off by default): the pointer resting at the top-left corner
+  of the screen opens the QR code over any app, as WebOCU Shades' corner opens its panel; a ring
+  with the QR glyph grows while it waits, and at the corner's start it shows for a moment and
+  shrinks into the corner. It needs no change to the keyboard, so it
   also works where the keyboard's buttons cannot be added; Start with TV then starts the service
   alone.
 - On a keyboard the app does not change, a phone's text is typed into the field through the TV's

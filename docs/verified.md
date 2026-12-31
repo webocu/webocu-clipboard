@@ -44,5 +44,9 @@ buttons off and on again with the new binary, the service started again on port 
 **The icons on a webOS Hub:** Copy, QR and Paste as images left of the space bar, the focused one
 dark on light as LG's own keys (`docs/images/keyboard.png` is that screenshot).
 
+**The QR corner on a webOS Hub,** with the buttons off and the service alone: the service's first
+launch showed the start ring, which shrank into the corner; the pointer resting there and a click
+opened the QR card; Back closed it with the app, and the service brought the corner back quietly.
+
 **Not yet on a TV:** a phone's text through the input method from the service (the same calls by
-hand typed into a field), the QR corner, Start with TV after a restart, password fields, LG's browser.
+hand typed into a field), Start with TV after a restart, password fields, LG's browser.
