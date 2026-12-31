@@ -1,12 +1,15 @@
 # WebOCU Clipboard
 
-Adds Copy, Paste and QR to the on-screen keyboard of a webOS TV: copy the text of a field in one app
-and paste it into a field of another, or send a text from a phone. A small panel shows what is in the
-clipboard and switches the buttons. Root is required.
+Copy and Paste for the on-screen keyboard of a webOS TV. Copy takes the text of a field, Paste types
+it into a field in another app, and QR shows a code for sending text from a phone. A small panel shows
+what is in the clipboard and turns the buttons on and off. Root is required.
 
 ![Copy, QR and Paste in the keyboard](docs/images/keyboard.png)
 
 ![The main panel](docs/images/panel.png)
+
+The buttons go only into keyboards the app was tried on. On other TVs, Settings → Phone → QR in the
+corner opens the QR code when the pointer rests in the top-left corner of the screen.
 
 - [Install](docs/install.md)
 - [The panel](docs/panel.md)
