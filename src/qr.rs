@@ -55,7 +55,7 @@ pub struct Card {
     hint: &'static str,
     /// The pairing code, "123-456", the first time.
     pair: Option<String>,
-    /// Settings -> QR code position: top, left or right.
+    /// Settings -> QR code position: center, left or right.
     place: &'static str,
 }
 
@@ -215,7 +215,7 @@ fn need_focus(on: bool) {
 }
 
 /// The window until it closes, with `hint` under its title, `pair` above the QR code, at `place`.
-/// `fetch` asks the service for the link.
+/// `fetch` asks the service for the link. True: the TV closed the app (SDL's quit, the compositor).
 pub fn run(
     ui: &mut Ui,
     ren: *mut Renderer,
@@ -224,13 +224,13 @@ pub fn run(
     pair: Option<String>,
     place: &'static str,
     mut fetch: impl FnMut() -> Link,
-) {
+) -> bool {
     let start = Instant::now();
     let ms = || start.elapsed().as_secs_f32() * 1000.0;
     let first = fetch();
     if first == Link::Gone {
         crate::log!("qr: no link");
-        return;
+        return false;
     }
     let mut card = Card::new(first, 0.0, seconds, hint, pair, place);
     let mut poll_at = Instant::now() + POLL;
@@ -289,6 +289,7 @@ pub fn run(
         }
     };
     crate::log!("qr: closed ({why})");
+    matches!(why, "SDL" | "closed by the compositor")
 }
 
 #[cfg(test)]
@@ -311,13 +312,13 @@ mod tests {
 
     #[test]
     fn the_card_stays_above_the_keyboard() {
-        let card = Card::new(Link::Gone, 0.0, 20.0, "qr.hint", Some("123-456".into()), "top");
+        let card = Card::new(Link::Gone, 0.0, 20.0, "qr.hint", Some("123-456".into()), "center");
         assert!(TOP + card.height() <= KEYBOARD_TOP, "{} px", TOP + card.height());
     }
 
     #[test]
     fn time_and_links() {
-        let mut c = Card::new(Link::Url("a".into()), 0.0, 10.0, "qr.hint", None, "top");
+        let mut c = Card::new(Link::Url("a".into()), 0.0, 10.0, "qr.hint", None, "center");
         assert_eq!(c.left(0.0), 1.0);
         assert_eq!(c.left(5000.0), 0.5);
         assert!(c.update(Link::Url("a".into()), 7500.0));
@@ -330,7 +331,7 @@ mod tests {
         assert!(c.update(Link::Offline, 9000.0));
         assert!(c.animating(9000.0), "the bar runs down");
         // The panel's: no link yet, no time.
-        let mut c = Card::new(Link::Gone, 1000.0, 0.0, "qr.hint.clip", None, "top");
+        let mut c = Card::new(Link::Gone, 1000.0, 0.0, "qr.hint.clip", None, "center");
         assert!(c.update(Link::Gone, 2000.0), "waits for its link");
         assert!(!c.update(Link::Gone, 1000.0 + WAIT_MS), "not for ever");
         assert!(c.update(Link::Url("a".into()), 2500.0));

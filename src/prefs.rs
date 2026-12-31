@@ -50,7 +50,7 @@ pub const AUTO_HIDE: &[&str] = &["10", "20", "30", "60", "120", "300"];
 /// Phone -> Close the QR code after, seconds; off: when the phone has sent or the link has run out.
 pub const QR_CLOSE: &[&str] = &["off", "5", "10", "20", "30", "60"];
 /// Where the QR window's card is: near the top of the screen, in the middle, at the left or the right.
-pub const QR_PLACES: &[&str] = &["top", "left", "right"];
+pub const QR_PLACES: &[&str] = &["center", "left", "right"];
 
 /// Where Prefs::language keeps the TV's language it found.
 const TV_LANGUAGE: &str = "tvLanguage";
@@ -68,7 +68,9 @@ pub static OPTS: &[Opt] = &[
     opt!("appPairing", "app.pairing", "app.pairing.hint", Toggle(true)),
     opt!("appPhoneType", "app.phoneType", "app.phoneType.hint", Toggle(true)),
     opt!("appQrClose", "app.qrClose", "app.qrClose.hint", Choice(QR_CLOSE, "20", "#sec")),
-    opt!("appQrPlace", "app.qrPlace", "app.qrPlace.hint", Choice(QR_PLACES, "top", "app.qrPlace")),
+    opt!("appQrPlace", "app.qrPlace", "app.qrPlace.hint", Choice(QR_PLACES, "center", "app.qrPlace")),
+    // Read by the service too (web.rs keeps the corner up while it is on).
+    opt!("appCorner", "app.corner", "app.corner.hint", Toggle(false)),
 ];
 
 /// A setting of the service: its key, default and range.

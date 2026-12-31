@@ -187,6 +187,12 @@ check "status while off starts no service" "$(run "$CLIP" status) $([ -f "$WORK/
 check "buttons off again: nothing done" "$(run "$CLIP" buttons off) $(wc -l <"$T/calls.log" | tr -d ' ')" "$OFF 0"
 check "buttons with no on|off" "$(run "$CLIP" buttons)" "error usage: clipboard.sh buttons on|off"
 
+# the service alone (the app's QR corner)
+check "web on: the service alone" "$(run "$CLIP" web on) $(serving "$(web_pid)")" "$OFF yes"
+check "web on: nothing mounted" "$(wc -l <"$T/mounts" | tr -d ' ')" "0"
+check "web off" "$(run "$CLIP" web off) $([ -f "$WORK/web.pid" ] && echo pidfile || echo none)" "$OFF none"
+check "web with no on|off" "$(run "$CLIP" web)" "error usage: clipboard.sh web on|off"
+
 # the binary is missing: no copies, nothing mounted
 mv "$APP/webocu-clipboard" "$T/app.bin"
 check "no binary: no buttons" "$(run "$CLIP" buttons on) $(wc -l <"$T/mounts" | tr -d ' ')" "error the copies failed 0"
@@ -261,6 +267,11 @@ run "$CLIP" buttons off >/dev/null
 ln -s /bin/true "$LINK"
 check "boot off: someone else's link left alone" "$(run "$CLIP" boot off) $(readlink "$LINK")" "ok buttons=off boot=off supported=yes /bin/true"
 rm "$LINK"
+check "boot on, an unknown keyboard: the service alone" "$(KNOWN="0 0 0 other" run "$CLIP" boot on) $(serving "$(web_pid)") $(wc -l <"$T/mounts" | tr -d ' ')" "ok buttons=off boot=on supported=no yes 0"
+run "$CLIP" web off >/dev/null
+check "at boot, an unknown keyboard: the service alone" "$(KNOWN="0 0 0 other" run "$LINK") $(serving "$(web_pid)") $(wc -l <"$T/mounts" | tr -d ' ')" " yes 0"
+run "$CLIP" web off >/dev/null
+run "$CLIP" boot off >/dev/null
 run "$CLIP" boot on >/dev/null
 run "$CLIP" buttons off >/dev/null
 rm "$APP/appinfo.json"
@@ -273,7 +284,7 @@ printf '{"id":"%s"}\n' "$ID" >"$APP/appinfo.json"
 for bad in 'a;b' '.x' '-x' 'a b' "\$(id)"; do
     check "refuses '$bad'" "$(env APP_ID="$bad" $SHELL_UNDER_TEST "$CLIP" status)" "error bad id"
 done
-check "an unknown command" "$(run "$CLIP" frobnicate)" "error usage: clipboard.sh status | buttons on|off | boot on|off"
+check "an unknown command" "$(run "$CLIP" frobnicate)" "error usage: clipboard.sh status | buttons on|off | boot on|off | web on|off"
 
 [ "$fails" -eq 0 ] || {
     echo "$fails failed ($SHELL_UNDER_TEST)"

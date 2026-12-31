@@ -90,6 +90,9 @@ pub struct View<'a> {
     /// A clipboard.sh call is on its way for these.
     pub buttons_busy: bool,
     pub boot_busy: bool,
+    /// Settings -> QR in the corner: Start with TV starts the service alone on a keyboard the change
+    /// is not for.
+    pub corner: bool,
 }
 
 impl View<'_> {
@@ -104,7 +107,7 @@ impl View<'_> {
         let Some(s) = self.switches.filter(|_| self.root != Some(false)) else { return false };
         match item {
             Buttons => !self.buttons_busy && (s.buttons || s.supported),
-            _ => !self.boot_busy && (s.boot || s.supported),
+            _ => !self.boot_busy && (s.boot || s.supported || self.corner),
         }
     }
 

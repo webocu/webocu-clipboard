@@ -7,6 +7,8 @@
 //!   clipboard.sh buttons on|off  Copy, QR and Paste in LG's keyboard and the service, now (the
 //!                                keyboard restarts)
 //!   clipboard.sh boot on|off     the buttons at every TV start (an init.d link)
+//!   clipboard.sh web on|off      the service alone (Settings -> Phone -> appCorner: QR without the
+//!                                keyboard's buttons)
 //!
 //! clipboard.sh always exits 0 and says "ok ..." or "error <why>" on its last line: an exec that fails
 //! is no root. The simulator has no TV: Source::Sim plays one, with or without root (--noroot), and
@@ -58,6 +60,7 @@ pub enum Cmd {
     Status,
     Buttons(bool),
     Boot(bool),
+    Web(bool),
 }
 
 impl Cmd {
@@ -68,6 +71,8 @@ impl Cmd {
             Cmd::Buttons(false) => "buttons off",
             Cmd::Boot(true) => "boot on",
             Cmd::Boot(false) => "boot off",
+            Cmd::Web(true) => "web on",
+            Cmd::Web(false) => "web off",
         }
     }
 }
@@ -86,6 +91,8 @@ pub struct SimTv {
     pub foreign: bool,
     pub boot: bool,
     pub supported: bool,
+    /// The service runs without the buttons (web on).
+    pub web: bool,
     /// The clipboard's text.
     pub clip: String,
     /// Bumped at every change of the clipboard, as the service's version.
@@ -149,6 +156,7 @@ impl Source {
             foreign: false,
             boot: false,
             supported: true,
+            web: false,
             clip: clip::sample(clip).into(),
             stamp: 1,
         };
@@ -180,14 +188,16 @@ impl Source {
                 match cmd {
                     _ if !s.root => Err(Fail::NeedRoot("simulator: no root".into())),
                     Cmd::Buttons(_) | Cmd::Boot(true) if s.foreign => Err(Fail::Failed("foreign".into())),
-                    Cmd::Buttons(true) | Cmd::Boot(true) if !s.supported => Err(Fail::Failed("unsupported".into())),
+                    Cmd::Buttons(true) if !s.supported => Err(Fail::Failed("unsupported".into())),
                     _ => {
                         match cmd {
                             Cmd::Buttons(on) => s.buttons = on,
                             Cmd::Boot(on) => {
                                 s.boot = on;
-                                s.buttons |= on;
+                                s.buttons |= on && s.supported;
+                                s.web |= on;
                             }
+                            Cmd::Web(on) => s.web = on,
                             _ => {}
                         }
                         Ok(Some(s.switches()))
@@ -214,8 +224,8 @@ impl Source {
             }
             Source::Sim(s) => {
                 let s = s.lock().unwrap();
-                if !s.buttons {
-                    return Err("no service: it runs with the buttons".into());
+                if !s.buttons && !s.web {
+                    return Err("no service: it runs with the buttons, or with the corner".into());
                 }
                 if Some(s.stamp) == seen {
                     return Ok(None);
@@ -241,11 +251,11 @@ impl Source {
         }
     }
 
-    /// The panel's QR button: a new QR code from the service (its QR window is this app: a
-    /// relaunch). On a worker.
-    pub fn qr(&self) {
+    /// A new QR code from the service. `launch`: its QR window launched too, which is this app: a
+    /// relaunch (the panel's QR button, on a worker); without, the corner's card (at once).
+    pub fn qr(&self, launch: bool) {
         if let Source::Tv { port, .. } = self {
-            match web::request(*port, "GET", "/qr", b"", LINK) {
+            match web::request(*port, "GET", if launch { "/qr" } else { "/qr?here" }, b"", LINK) {
                 Ok(r) => crate::log!("qr: {}", r.code),
                 Err(e) => crate::log!("qr: {e}"),
             }
@@ -265,6 +275,15 @@ impl Source {
                 }
             },
             Source::Sim(_) => Link::Url(SIM_LINK.into()),
+        }
+    }
+
+    /// How many QR codes the service has made so far (X-Version of /qr/url): the corner tells a QR
+    /// button's relaunch (a new code) from the launcher's. None: no service.
+    pub fn qr_serial(&self) -> Option<u64> {
+        match self {
+            Source::Tv { port, .. } => web::request(*port, "GET", "/qr/url", b"", LOCAL).ok()?.version,
+            Source::Sim(_) => Some(0),
         }
     }
 
@@ -366,9 +385,9 @@ mod tests {
         let (_, c) = s.clip(Some(v2)).unwrap().unwrap();
         assert_eq!(c.bytes, 0);
         // The panel's QR button: the TV's address, then the phone's text.
-        assert_eq!(s.qr_url(), Link::Gone, "no QR code yet");
-        s.qr();
-        assert_eq!(s.qr_url(), Link::Url("http://10.0.0.2:0/".into()));
+        assert_eq!((s.qr_url(), s.qr_serial()), (Link::Gone, Some(0)), "no QR code yet");
+        s.qr(true);
+        assert_eq!((s.qr_url(), s.qr_serial()), (Link::Url("http://10.0.0.2:0/".into()), Some(1)));
         assert_eq!(web::request(port, "POST", "/", b"from the phone", LOCAL).unwrap().code, 204);
         assert_eq!(s.qr_url(), Link::Gone, "a phone sent: the code closes");
         assert_eq!(s.clip(None).unwrap().unwrap().1.text, "from the phone");

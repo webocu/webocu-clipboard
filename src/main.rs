@@ -12,16 +12,20 @@
 //! Clear, and ⚙ for the Settings window (language; theme, transparency, the panel's entrance and how
 //! long it stays; the QR code's link and how long it stays). It opens at launch over whatever the TV
 //! shows; Back, ✕, a click beside it or a while without a key close the app. A native webOS app (Rust
-//! and SDL2): one full-screen transparent overlay window.
+//! and SDL2): one full-screen transparent overlay window. With Settings -> Phone -> QR in the corner
+//! on, the window stays when the panel or the QR card closes, as the corner (corner.rs): a circle at
+//! the top-left under the pointer, which brings up the QR card; the service launches the app again
+//! with {"corner":true} when the TV has closed it.
 //!
 //!   webocu-clipboard [params-json]                                   on the TV ({"qr":true}: the QR
-//!                                                                    window, else the panel)
+//!                                                                    window, {"corner":true}: the
+//!                                                                    corner, else the panel)
 //!   webocu-clipboard --serve --app <id> --settings <settings.json>   the service (root, clipboard.sh)
 //!   webocu-clipboard --keyboard <qml dir> <maliit-server.sh> <work dir> <settings.json>
 //!                                                                    the keyboard's changed copies
 //!                                                                    (root, clipboard.sh)
 //!   webocu-clipboard --sim <fixtures|sample> [--noroot] [--state <on|off|unsupported|foreign>]
-//!       [--clip <text|long|empty>] [--prefs file.json] [--qr <url>]  simulator
+//!       [--clip <text|long|empty>] [--prefs file.json] [--qr <url>] [--corner]  simulator
 //!   webocu-clipboard --sim ... --shot out.png [KEYS]                 one frame to a PNG
 
 // Drawing helpers take a position, a size, a colour and an opacity each: more than clippy's seven.
@@ -32,6 +36,7 @@ mod log;
 mod clip;
 #[cfg(target_arch = "arm")]
 mod compat;
+mod corner;
 mod ease;
 mod ident;
 mod keyboard;
@@ -85,6 +90,8 @@ struct Opts {
     prefs: Option<String>,
     /// The QR window: the launch params' "qr", or the simulator's link (--qr).
     qr: Option<String>,
+    /// The corner: the launch params' "corner" (the service's keeper), or --corner.
+    corner: bool,
     serve: bool,
     app: Option<String>,
     settings: Option<String>,
@@ -92,7 +99,8 @@ struct Opts {
     keyboard: Option<Vec<String>>,
 }
 
-/// The command line. The app manager passes the launch params as JSON: {"qr":true} from the service.
+/// The command line. The app manager passes the launch params as JSON: {"qr":true} or
+/// {"corner":true} from the service.
 fn parse_args(args: &[String]) -> Opts {
     let mut o = Opts::default();
     let mut i = 0;
@@ -121,6 +129,7 @@ fn parse_args(args: &[String]) -> Opts {
                 i += 1;
             }
             "--serve" => o.serve = true,
+            "--corner" => o.corner = true,
             "--keyboard" => {
                 o.keyboard = Some(args[i + 1..].to_vec());
                 break;
@@ -138,6 +147,7 @@ fn parse_args(args: &[String]) -> Opts {
                 if params.get("qr").is_some() {
                     o.qr = Some(String::new());
                 }
+                o.corner |= params.get("corner").is_some();
             }
             "--shot" => {
                 o.shot = Some((next.unwrap_or_else(|| "shot.png".into()), args[(i + 2).min(args.len())..].to_vec()));
@@ -204,7 +214,11 @@ struct Main {
     /// to ask the service for its link again.
     qr: Option<qr::Card>,
     qr_poll_at: f32,
+    /// Settings -> QR in the corner, as last applied.
+    corner: bool,
     quit: bool,
+    /// The TV closed the app (SDL's quit, the compositor): no corner after the panel.
+    closed: bool,
     dirty: bool,
     frames: u64,
 }
@@ -226,11 +240,27 @@ impl Main {
     /// A setting of the Settings window changed: the language, the theme and the transparency
     /// follow, and it is saved.
     fn apply_prefs(&mut self) {
+        if self.prefs.on("appCorner") != self.corner {
+            self.corner = !self.corner;
+            log!("the corner {}", if self.corner { "on" } else { "off" });
+            if self.corner {
+                self.web_for_corner();
+            } else if self.switches.is_some_and(|s| !s.buttons) {
+                self.run_cmd(Cmd::Web(false));
+            }
+        }
         self.apply_language();
         self.ui.set_palette(self.prefs.palette());
         self.ui.opacity = self.prefs.opacity();
         self.schedule_save();
         self.dirty = true;
+    }
+
+    /// Settings -> QR in the corner on: the service alone, as the buttons are not in.
+    fn web_for_corner(&mut self) {
+        if self.prefs.on("appCorner") && self.root != Some(false) {
+            self.run_cmd(Cmd::Web(true));
+        }
     }
 
     fn schedule_save(&mut self) {
@@ -250,7 +280,7 @@ impl Main {
         match cmd {
             Cmd::Buttons(_) => self.buttons_busy = true,
             Cmd::Boot(_) => self.boot_busy = true,
-            Cmd::Status => {}
+            Cmd::Status | Cmd::Web(_) => {}
         }
         self.spawn(move |s, tx| s.run(cmd, tx));
         self.dirty = true;
@@ -286,7 +316,7 @@ impl Main {
                 match cmd {
                     Cmd::Buttons(_) => self.buttons_busy = false,
                     Cmd::Boot(_) => self.boot_busy = false,
-                    Cmd::Status => {}
+                    Cmd::Status | Cmd::Web(_) => {}
                 }
                 match result {
                     Ok(sw) => {
@@ -300,11 +330,15 @@ impl Main {
                                 sw.supported
                             );
                             self.switches = Some(sw);
+                            // The corner needs the service, which otherwise runs with the buttons.
+                            if !sw.buttons && matches!(cmd, Cmd::Status | Cmd::Buttons(false)) {
+                                self.web_for_corner();
+                            }
                         }
                         let toast = match cmd {
                             Cmd::Buttons(on) => Some(if on { "toast.buttonsOn" } else { "toast.buttonsOff" }),
                             Cmd::Boot(on) => Some(if on { "toast.bootOn" } else { "toast.bootOff" }),
-                            Cmd::Status => None,
+                            Cmd::Status | Cmd::Web(_) => None,
                         };
                         if let Some(key) = toast {
                             self.ui.toast(&t(key), self.now());
@@ -389,11 +423,11 @@ impl Main {
             return;
         }
         log!("qr");
-        self.spawn(|s, _| s.qr());
+        self.spawn(|s, _| s.qr(true));
         let now = self.now();
         let pair = self.prefs.code_once();
         self.schedule_save();
-        self.qr = Some(qr::Card::new(qr::Link::Gone, now, self.prefs.qr_seconds(), "qr.hint.clip", pair, "top"));
+        self.qr = Some(qr::Card::new(qr::Link::Gone, now, self.prefs.qr_seconds(), "qr.hint.clip", pair, "center"));
         self.qr_poll_at = now + QR_POLL_MS;
         self.dirty = true;
     }
@@ -421,6 +455,7 @@ impl Main {
     fn quit(&mut self, why: &str) {
         log!("quit ({why})");
         self.quit = true;
+        self.closed = matches!(why, "SDL" | "closed by the compositor");
     }
 
     /// The Settings window's background baked on a worker, unless it is baked already.
@@ -500,6 +535,9 @@ impl Main {
             }
             Act::Boot => {
                 if let Some(sw) = self.can_switch(self.boot_busy) {
+                    // A keyboard the change is not for: Start with TV starts the service alone, for
+                    // the corner.
+                    let sw = Switches { supported: sw.supported || self.prefs.on("appCorner"), ..sw };
                     match refusal(sw, sw.boot) {
                         Some(why) => self.report(&Fail::Failed(why.into())),
                         None => self.run_cmd(Cmd::Boot(!sw.boot)),
@@ -721,6 +759,7 @@ impl Main {
                 root: self.root,
                 buttons_busy: self.buttons_busy,
                 boot_busy: self.boot_busy,
+                corner: self.prefs.on("appCorner"),
             };
             self.panel.draw(&mut self.ui, &self.prefs, now, view);
         }
@@ -915,8 +954,16 @@ fn save_png(ren: *mut sdl::Renderer, out: &str) {
 }
 
 /// The QR window until it closes (`--shot`: one frame of it, 3 s into its time, over the simulator's
-/// picture with a band where the keyboard is). `pair`: the pairing code, the first time.
-fn run_qr(ui: &mut Ui, ren: *mut sdl::Renderer, prefs: &Prefs, opts: &Opts, source: &Source, pair: Option<String>) {
+/// picture with a band where the keyboard is). `pair`: the pairing code, the first time. True: the TV
+/// closed the app.
+fn run_qr(
+    ui: &mut Ui,
+    ren: *mut sdl::Renderer,
+    prefs: &Prefs,
+    opts: &Opts,
+    source: &Source,
+    pair: Option<String>,
+) -> bool {
     let seconds = prefs.qr_seconds();
     let hint = if prefs.on("appPhoneType") { "qr.hint" } else { "qr.hint.clip" };
     let place = prefs.choice("appQrPlace");
@@ -929,12 +976,12 @@ fn run_qr(ui: &mut Ui, ren: *mut sdl::Renderer, prefs: &Prefs, opts: &Opts, sour
         ui.fill(ui::rect(0.0, qr::KEYBOARD_TOP, LAYOUT_W, LAYOUT_H - qr::KEYBOARD_TOP), [0x3b, 0x3f, 0x44, 255], 1.0);
         card.draw(ui, 3000.0, 0.0);
         save_png(ren, out);
-        return;
+        return false;
     }
     qr::run(ui, ren, seconds, hint, pair, place, || match &sim_url {
         Some(url) => qr::Link::Url(url.clone()),
         None => source.qr_url(),
-    });
+    })
 }
 
 fn main() {
@@ -978,23 +1025,8 @@ fn main() {
             std::env::set_var("XDG_RUNTIME_DIR", "/tmp/xdg");
         }
     }
-    let mut prefs = Prefs::load(if on_tv { Some(ident.prefs.clone()) } else { opts.prefs.clone() });
-    let mut pair = None;
-    if shot || qr_mode {
-        // The QR window reads the settings and leaves them to the panel, but for the mark that it has
-        // shown the pairing code.
-        pair = prefs.code_once();
-        if !shot && prefs.dirty {
-            prefs.save();
-        }
-        prefs = prefs.without_file();
-    } else {
-        // The service's settings and the pairing in the file, to be seen and edited there.
-        prefs.fill_service();
-        if prefs.dirty {
-            prefs.save();
-        }
-    }
+    let prefs_path = if on_tv { Some(ident.prefs.clone()) } else { opts.prefs.clone() };
+    let prefs = Prefs::load(prefs_path.clone());
     let source = match on_tv {
         true => Source::Tv {
             root_dir: ident.root_dir.clone(),
@@ -1012,16 +1044,12 @@ fn main() {
     sdl::set_hint("SDL_WEBOS_CURSOR_SLEEP_TIME", "keep");
     sdl::set_hint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
     sdl::set_hint("SDL_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY");
-    if qr_mode {
-        // Over the keyboard, which keeps the focus, the remote and the pointer.
-        sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", "needFocus=false");
-        sdl::set_hint("SDL_WEBOS_INPUT_REGION", "none");
-    } else {
-        // An overlay over whatever the TV shows, with the remote while the panel is out (all the time).
-        sdl::set_hint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
-        sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", "needFocus=true");
-        sdl::set_hint("SDL_WEBOS_INPUT_REGION", "");
-    }
+    let mut mode = match (opts.corner, qr_mode) {
+        (true, _) => Mode::Corner,
+        (_, true) => Mode::Qr,
+        _ => Mode::Panel,
+    };
+    mode.hints();
     if unsafe { sdl::SDL_Init(sdl::INIT_VIDEO | sdl::INIT_EVENTS) } != 0 {
         log!("SDL_Init: {}", sdl::error());
         std::process::exit(1);
@@ -1079,18 +1107,124 @@ fn main() {
         let b = ui::backdrop();
         ui.backdrop = sdl::Tex::from_rgba(ren, b.w, b.h, &b.px);
     }
-    if qr_mode {
-        strings::set_language(prefs.language(|| luna::tv_locale(LOCALE_BUDGET)));
-        run_qr(&mut ui, ren, &prefs, &opts, &source, pair);
-        log!("exit");
-        // As below: the textures go before their renderer.
-        drop(ui);
-        unsafe {
-            sdl::SDL_DestroyRenderer(ren);
-            sdl::SDL_DestroyWindow(win);
-            sdl::SDL_Quit();
+    // The panel or the QR card, then the corner while Settings -> QR in the corner is on.
+    let corner_on = || on_tv && !shot && Prefs::load(prefs_path.clone()).on("appCorner");
+    let mut seen = if mode == Mode::Corner { source.qr_serial().unwrap_or(0) } else { 0 };
+    let mut first = true;
+    loop {
+        if !first {
+            mode.hints();
         }
-        return;
+        first = false;
+        if mode != Mode::Panel {
+            // As the panel may have left them: its transparency, its entrance and a clip.
+            ui.opacity = 1.0;
+            ui.set_tf(ui::NO_TF);
+            ui.clip(None);
+        }
+        match mode {
+            Mode::Qr => {
+                // The QR window reads the settings and leaves them to the panel, but for the mark that
+                // it has shown the pairing code.
+                let mut prefs = Prefs::load(prefs_path.clone());
+                let pair = prefs.code_once();
+                if !shot && prefs.dirty {
+                    prefs.save();
+                }
+                let mut prefs = prefs.without_file();
+                ui.set_palette(prefs.palette());
+                strings::set_language(prefs.language(|| luna::tv_locale(LOCALE_BUDGET)));
+                if run_qr(&mut ui, ren, &prefs, &opts, &source, pair) {
+                    break;
+                }
+                seen = source.qr_serial().unwrap_or(seen);
+            }
+            Mode::Panel => match run_panel(win, ren, ui, source.clone(), opts.clone(), prefs_path.clone()) {
+                Some((back, closed)) => {
+                    ui = back;
+                    if closed {
+                        break;
+                    }
+                    seen = source.qr_serial().unwrap_or(seen);
+                }
+                None => return,
+            },
+            Mode::Corner => {
+                ui.set_palette(Prefs::load(prefs_path.clone()).palette());
+                if let Some((out, _)) = &opts.shot {
+                    // One frame of the circle, over the simulator's picture.
+                    ui.clear([0, 0, 0, 255]);
+                    ui.draw_backdrop();
+                    corner::draw(&mut ui);
+                    save_png(ren, out);
+                    break;
+                }
+                match corner::run(&mut ui, ren, &source, corner_on, &mut seen) {
+                    corner::Next::Qr => mode = Mode::Qr,
+                    corner::Next::Panel => mode = Mode::Panel,
+                    corner::Next::Quit => break,
+                }
+                continue;
+            }
+        }
+        if !corner_on() {
+            break;
+        }
+        mode = Mode::Corner;
+    }
+    log!("exit");
+    // The textures go before their renderer (see run_panel).
+    drop(ui);
+    unsafe {
+        sdl::SDL_DestroyRenderer(ren);
+        sdl::SDL_DestroyWindow(win);
+        sdl::SDL_Quit();
+    }
+}
+
+/// What the window is for now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Panel,
+    Qr,
+    Corner,
+}
+
+impl Mode {
+    /// The window's focus, its pointer and Back for each: the panel has them all; the QR card none (the
+    /// keyboard keeps them); the corner the pointer in its square.
+    fn hints(self) {
+        let (back, focus, region) = match self {
+            Mode::Panel => ("true", "needFocus=true", ""),
+            Mode::Qr => ("false", "needFocus=false", "none"),
+            Mode::Corner => ("false", "needFocus=false", corner::REGION),
+        };
+        sdl::set_hint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", back);
+        sdl::set_hint("SDL_WEBOS_SURFACE_PROPS", focus);
+        sdl::set_hint("SDL_WEBOS_INPUT_REGION", region);
+    }
+}
+
+/// The panel until it closes; the Ui back for the corner, and whether the TV closed the app (None
+/// after --shot).
+fn run_panel(
+    win: *mut sdl::Window,
+    ren: *mut sdl::Renderer,
+    ui: Ui,
+    source: Source,
+    opts: Opts,
+    prefs_path: Option<String>,
+) -> Option<(Ui, bool)> {
+    let shot = opts.shot.is_some();
+    let mut prefs = Prefs::load(prefs_path);
+    if shot {
+        prefs = prefs.without_file();
+    } else {
+        // The service's settings and the pairing in the file, to be seen and edited there.
+        prefs.fill_service();
+        if prefs.dirty {
+            prefs.save();
+        }
     }
     let (tx, rx) = channel();
     let mut m = Main {
@@ -1123,11 +1257,14 @@ fn main() {
         forget: false,
         qr: None,
         qr_poll_at: 0.0,
+        corner: false,
         quit: false,
+        closed: false,
         dirty: true,
         frames: 0,
     };
     m.ui.opacity = m.prefs.opacity();
+    m.corner = m.prefs.on("appCorner");
     // The clipboard, and clipboard.sh asked what the keyboard has.
     m.poll_clip();
     m.run_cmd(Cmd::Status);
@@ -1139,7 +1276,7 @@ fn main() {
     m.apply_language();
     if let Some((out, keys)) = m.opts.shot.clone() {
         m.shot(&out, &keys);
-        return;
+        return None;
     }
     // The entrance from now, seen whole however long the start took.
     let now = m.now();
@@ -1147,18 +1284,14 @@ fn main() {
     m.last_input = now;
     m.prebake_at = Some(now + PREBAKE_MS);
     m.run();
-    log!("exit");
+    log!("panel closed");
     if m.prefs.dirty {
         m.prefs.save();
     }
-    // Textures first, while their renderer is alive: SDL_Quit destroys the renderer and frees every
-    // texture it holds, and a Tex dropped after that frees one twice.
-    drop(m);
-    unsafe {
-        sdl::SDL_DestroyRenderer(ren);
-        sdl::SDL_DestroyWindow(win);
-        sdl::SDL_Quit();
-    }
+    // The Ui (its textures) goes on to the corner, or is dropped before its renderer: SDL_Quit
+    // destroys the renderer and frees every texture it holds, and a Tex dropped after that frees one
+    // twice.
+    Some((m.ui, m.closed))
 }
 
 #[cfg(test)]

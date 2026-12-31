@@ -8,9 +8,11 @@
 //!     PUT    /clip     the body is the clipboard, cut to clipLimit (the keyboard's Copy: the field)
 //!     DELETE /clip     the clipboard emptied (the panel's Clear)
 //!     GET    /qr       a QR button: the QR window launched, and the address it shows (200), or none
-//!                      (503: the TV has no network address)
+//!                      (503: the TV has no network address); /qr?here: no launch (the corner's card
+//!                      is in the app's window already)
 //!     GET    /qr/url   the QR window: the address (200) until a phone has sent or the code's time is
-//!                      over (204), none (503)
+//!                      over (204), none (503); X-Version counts the codes so far (the corner tells a QR
+//!                      button's relaunch from the launcher's by it)
 //!     GET    /typed    the keyboard, always waiting: a phone's text to type into the field (200), or
 //!                      none within TYPED_WAIT (204); the newest request alone gets it
 //!   from anywhere:
@@ -27,6 +29,10 @@
 //! most. Pairing off: anyone on the network may send and see. These settings are read from
 //! settings.json at every request. The clipboard is clipLimit bytes of UTF-8 at most: the keyboard's
 //! Copy is cut to it, a phone's longer text is refused.
+//!
+//! Settings -> Phone -> appCorner: while it is on, the service launches the app with {"corner":true}
+//! whenever no app process runs and the screen is lit (keep_corner): the TV closes overlays (about two
+//! minutes after a launch, and when a full-screen app starts), and the corner comes back.
 
 use crate::prefs::Prefs;
 use crate::strings::t_in;
@@ -56,6 +62,9 @@ const FAILS_AN_HOUR: usize = 10;
 const HOUR: Duration = Duration::from_secs(3600);
 /// The cookie with the phones' key, for ten years.
 const COOKIE: &str = "wcb";
+/// How often the corner's keeper looks for the app, and how long it waits after a launch.
+const CORNER_LOOK: Duration = Duration::from_secs(2);
+const CORNER_LAUNCHED: Duration = Duration::from_secs(8);
 const PAGE: &str = include_str!("../assets/web.html");
 
 pub struct Config {
@@ -90,6 +99,8 @@ struct State {
     clip: String,
     version: u64,
     link: Option<Link>,
+    /// QR codes so far.
+    links: u64,
     /// When wrong pairing codes came, this hour.
     fails: Vec<Instant>,
     /// The texts to type so far and the last of them; the newest /typed waiting.
@@ -168,14 +179,11 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
     // Started in the background by a shell that goes away: a hangup is not for the service.
     unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
     let prefs = Prefs::load(Some(settings.to_string()));
-    let launch = serde_json::json!({ "id": app_id, "params": { "qr": true } }).to_string();
     let cfg = Config {
         port: prefs.service("webPort") as u16,
         limit: prefs.service("clipLimit") as usize,
         link_life: QR_LIFE,
-        launch: ["luna-send", "-n", "1", "luna://com.webos.service.applicationmanager/launch", &launch]
-            .map(String::from)
-            .to_vec(),
+        launch: launch_cmd(app_id, "qr"),
         host: None,
         settings: Some(settings.to_string()),
     };
@@ -187,8 +195,76 @@ pub fn main(app_id: &str, settings: &str) -> i32 {
         }
     };
     log!("serving on port {} for {app_id}: texts up to {} B", cfg.port, cfg.limit);
+    let (launch, settings) = (launch_cmd(app_id, "corner"), settings.to_string());
+    std::thread::spawn(move || keep_corner(&launch, &settings));
     run(listener, Arc::new(Service::new(cfg)));
     0
+}
+
+/// luna-send's launch of the app with {"<param>":true}.
+fn launch_cmd(app_id: &str, param: &str) -> Vec<String> {
+    let launch = serde_json::json!({ "id": app_id, "params": { param: true } }).to_string();
+    ["luna-send", "-n", "1", "luna://com.webos.service.applicationmanager/launch", &launch].map(String::from).to_vec()
+}
+
+/// Settings -> Phone -> appCorner: the app launched with {"corner":true} whenever none of its
+/// processes runs (the service and --keyboard are not the app) and the screen is lit (a launch under
+/// a dark screen would light it).
+fn keep_corner(launch: &[String], settings: &str) {
+    let comm = app_comm();
+    let mut launched: Option<Instant> = None;
+    loop {
+        std::thread::sleep(CORNER_LOOK);
+        if !Prefs::load(Some(settings.to_string())).on("appCorner")
+            || launched.is_some_and(|t| t.elapsed() < CORNER_LAUNCHED)
+            || app_running(std::path::Path::new("/proc"), &comm)
+            || !screen_lit()
+        {
+            continue;
+        }
+        log!("the corner: launched");
+        launched = Some(Instant::now());
+        if let Some((cmd, args)) = launch.split_first() {
+            let st =
+                Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            if !st.is_ok_and(|s| s.success()) {
+                log!("the corner's launch failed");
+            }
+        }
+    }
+}
+
+/// The app's process name as /proc has it: its binary's name, 15 bytes at most.
+fn app_comm() -> String {
+    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+    exe.unwrap_or_else(|| "webocu-clipboard".into()).chars().take(15).collect()
+}
+
+/// An app process runs: one named `comm` that is neither the service nor --keyboard.
+fn app_running(proc_dir: &std::path::Path, comm: &str) -> bool {
+    let Ok(dir) = std::fs::read_dir(proc_dir) else { return false };
+    dir.flatten().any(|e| {
+        let read = |f: &str| std::fs::read(e.path().join(f)).unwrap_or_default();
+        String::from_utf8_lossy(&read("comm")).trim_end() == comm && {
+            let args = read("cmdline");
+            let has = |w: &[u8]| args.split(|b| *b == 0).any(|a| a == w);
+            !has(b"--serve") && !has(b"--keyboard")
+        }
+    })
+}
+
+/// The TV's screen is on (tvpower says Active), or the TV does not say.
+fn screen_lit() -> bool {
+    // luna-send writes nothing into a pipe on this firmware; a variable takes its reply.
+    let cmd =
+        "r=$(luna-send -n 1 luna://com.webos.service.tvpower/power/getPowerState '{}' </dev/null 2>&1); echo \"$r\"";
+    let out = Command::new("/bin/sh").args(["-c", cmd]).stdin(Stdio::null()).output();
+    let reply = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let json = reply.find('{').map_or("", |i| &reply[i..]);
+    match serde_json::from_str::<serde_json::Value>(json.trim()).ok().and_then(|v| v.get("state").cloned()) {
+        Some(state) => state == "Active",
+        None => true,
+    }
 }
 
 /// Takes the listener's connections, each on a thread of its own.
@@ -205,8 +281,15 @@ impl Service {
     pub fn new(cfg: Config) -> Service {
         // The version starts at the clock, so that one seen before a restart is not met again.
         let version = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
-        let state =
-            State { clip: String::new(), version, link: None, fails: Vec::new(), typed: (0, String::new()), waiter: 0 };
+        let state = State {
+            clip: String::new(),
+            version,
+            link: None,
+            links: 0,
+            fails: Vec::new(),
+            typed: (0, String::new()),
+            waiter: 0,
+        };
         Service {
             cfg,
             state: Mutex::new(state),
@@ -257,7 +340,7 @@ impl Service {
                 self.set_clip(String::new());
                 Response::empty(204)
             }
-            ("GET", "/qr") if local => self.qr(),
+            ("GET", "/qr") if local => self.qr(!req.path.ends_with("?here")),
             ("GET", "/qr/url") if local => self.qr_url(),
             ("GET", "/typed") if local => self.typed(),
             ("GET", "/") => self.page(req),
@@ -298,14 +381,20 @@ impl Service {
         s.version += 1;
     }
 
-    /// A QR button: the QR window with the TV's address, until a phone sends or its time is over.
-    fn qr(&self) -> Response {
+    /// A QR button: the QR window with the TV's address, until a phone sends or its time is over;
+    /// `launch`: the window launched too.
+    fn qr(&self, launch: bool) -> Response {
         let host = self.cfg.host.clone().or_else(tv_ip);
         let url = host.map(|h| format!("http://{h}:{}/", self.cfg.port));
         let until = Instant::now() + self.cfg.link_life;
-        self.state.lock().unwrap().link = Some(Link { url: url.clone(), until, sent: false });
+        let mut s = self.state.lock().unwrap();
+        s.link = Some(Link { url: url.clone(), until, sent: false });
+        s.links += 1;
+        drop(s);
         log!("qr: {}", if url.is_some() { "up" } else { "no network address" });
-        self.launch();
+        if launch {
+            self.launch();
+        }
         match url {
             Some(u) => Response::text(200, u),
             None => Response::empty(503),
@@ -331,13 +420,14 @@ impl Service {
 
     fn qr_url(&self) -> Response {
         let s = self.state.lock().unwrap();
-        match &s.link {
+        let r = match &s.link {
             Some(l) if l.live(Instant::now()) => match &l.url {
                 Some(u) => Response::text(200, u.clone()),
                 None => Response::empty(503),
             },
             _ => Response::empty(204),
-        }
+        };
+        Response { version: Some(s.links), ..r }
     }
 
     /// The keyboard waits here for a phone's text. Only the newest request gets it, so that a second
@@ -624,7 +714,7 @@ fn ipv4_addrs() -> Vec<(String, Ipv4Addr)> {
 #[derive(Debug, Default)]
 pub struct Reply {
     pub code: u16,
-    /// X-Version (GET /clip).
+    /// X-Version (GET /clip, GET /qr/url).
     pub version: Option<u64>,
     pub body: Vec<u8>,
 }
@@ -814,17 +904,44 @@ mod tests {
         let s = service(Some(file.clone()), Duration::from_millis(300));
         let port = listening(s.clone());
         let get = |path: &str| request(port, "GET", path, b"", Duration::from_secs(1)).unwrap();
-        assert_eq!(get("/qr/url").code, 204, "none yet");
+        assert_eq!((get("/qr/url").code, get("/qr/url").version), (204, Some(0)), "none yet");
         let r = get("/qr");
         assert_eq!((r.code, r.body.as_slice()), (200, &b"http://10.0.0.2:11011/"[..]), "at once");
         assert_eq!(get("/qr/url").body, b"http://10.0.0.2:11011/");
         assert_eq!(s.handle(&req("POST", "/", "hi"), false).code, 204);
         assert_eq!(get("/qr/url").code, 204, "a phone sent: the QR window closes");
         assert_eq!(get("/qr").code, 200, "a new one");
-        assert_eq!(get("/qr/url").code, 200);
+        assert_eq!((get("/qr/url").code, get("/qr/url").version), (200, Some(2)), "the second code");
+        assert_eq!(
+            (get("/qr?here").code, get("/qr/url").version),
+            (200, Some(3)),
+            "the corner's: no launch, a code all the same"
+        );
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(get("/qr/url").code, 204, "its time is over");
         let _ = std::fs::remove_file(file);
+    }
+
+    /// The corner's keeper: an app process is one named as the app that is not the service.
+    #[test]
+    fn an_app_process() {
+        let t = std::env::temp_dir().join(format!("webocu-proc-{}", std::process::id()));
+        let proc = |pid: &str, comm: &str, args: &[&str]| {
+            std::fs::create_dir_all(t.join(pid)).unwrap();
+            std::fs::write(t.join(pid).join("comm"), format!("{comm}\n")).unwrap();
+            std::fs::write(t.join(pid).join("cmdline"), args.join("\0") + "\0").unwrap();
+        };
+        let comm = "webocu-clipboar";
+        proc("1", "init", &["/sbin/init"]);
+        proc("20", comm, &["/apps/webocu.clipboard/webocu-clipboard", "--serve", "--app", "webocu.clipboard"]);
+        assert!(!app_running(&t, comm), "the service is not the app");
+        proc("30", comm, &["/apps/webocu.clipboard/webocu-clipboard", "--keyboard", "a", "b", "c", "d"]);
+        assert!(!app_running(&t, comm), "nor the keyboard's copies");
+        proc("40", comm, &["/apps/webocu.clipboard/webocu-clipboard", r#"{"corner":true}"#]);
+        assert!(app_running(&t, comm), "the app, with its launch params");
+        assert!(!app_running(&t.join("none"), comm), "no /proc: none");
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(launch_cmd("a.b", "corner")[4], r#"{"id":"a.b","params":{"corner":true}}"#);
     }
 
     #[test]

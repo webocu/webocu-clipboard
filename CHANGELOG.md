@@ -6,10 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.2.2] - 2026-12-31
 
+### Added
+
+- Settings → Phone → QR in the corner (off by default): a circle under the pointer at the top-left
+  corner of the screen opens the QR code over any app. It needs no change to the keyboard, so it
+  also works where the keyboard's buttons cannot be added; Start with TV then starts the service
+  alone.
+
 ### Changed
 
 - Copy, QR and Paste are left of the space bar, in the keyboard's empty cell under the left
   column; Clear all has its whole row again.
+- Copy, QR and Paste in the keyboard are icons; the voice guide still says their names.
+- Settings → Phone → QR code position: Top is now called Center (the place is the same).
 
 ## [0.2.1] - 2026-12-31
 

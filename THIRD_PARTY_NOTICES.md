@@ -14,6 +14,7 @@ own source.
 | [serde_json](https://crates.io/crates/serde_json), [libc](https://crates.io/crates/libc) | MIT or Apache-2.0 | linked into the binary |
 | [qrcodegen](https://crates.io/crates/qrcodegen) 1.8 (Project Nayuki's QR Code generator), the QR codes | MIT | linked into the binary; `licenses/qrcodegen-LICENSE.txt` |
 | The glyphs `assets/svg/icon-{x,clipboard,eraser,qr}.svg` ([Lucide](https://lucide.dev)), rendered into `assets/icon-*.png` | ISC | linked into the binary; `licenses/lucide-LICENSE.txt` |
+| The glyphs `assets/svg/key-{copy,paste}.svg` and `icon-qr.svg` ([Lucide](https://lucide.dev)), rendered into `assets/keys/{4k,2k,hd}/` (60, 30 and 20 px; #E6E6E6, and #4C5059 for the focus, `_f`) for the keyboard's buttons | ISC | linked into the binary; `licenses/lucide-LICENSE.txt` |
 | The glyphs `assets/svg/icon-{app,common,look,about}.svg`: WebOCU Dock's own | MIT | linked into the binary |
 | The app icons `pkg/icon.png` and `pkg/largeIcon.png` | MIT (WebOCU Clipboard's own) | the package |
 

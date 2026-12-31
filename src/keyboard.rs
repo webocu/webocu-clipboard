@@ -8,18 +8,42 @@
 //!   keyboard-common/BottomArea.qml   Copy, QR and Paste left of the space bar, where the bottom row
 //!                                    has an empty cell under the left column (it holds More or Back
 //!                                    instead while the word predictions do), with the remote's
-//!                                    navigation and focus
+//!                                    navigation and focus; images, no text, as LG's space bar
 //!   view-global/NormalKeyboard.qml   what the buttons do: field.txt in <work dir> and the service on
 //!                                    127.0.0.1:<webPort>; and the wait for a phone's text, typed into
 //!                                    the field
 //!   <work dir>/maliit-server.sh      the start script with <work dir>/libclipkbd.so first in its
 //!                                    LD_PRELOAD
+//!   <work dir>/qml/webocu-clipboard  the buttons' images (IMAGES)
 
 use crate::prefs::Prefs;
 use std::os::unix::fs::PermissionsExt;
 
 pub const BOTTOM: &str = "keyboard-common/BottomArea.qml";
 pub const NKB: &str = "view-global/NormalKeyboard.qml";
+
+/// The buttons' images, as LG has its own: one size for each of the keyboard's resolutions (4k, 2k,
+/// hd), `_f` the one on the focus (Lucide glyphs; THIRD_PARTY_NOTICES.md).
+const IMAGES: [(&str, &[u8]); 18] = [
+    ("4k/copy.png", include_bytes!("../assets/keys/4k/copy.png")),
+    ("4k/copy_f.png", include_bytes!("../assets/keys/4k/copy_f.png")),
+    ("4k/qr.png", include_bytes!("../assets/keys/4k/qr.png")),
+    ("4k/qr_f.png", include_bytes!("../assets/keys/4k/qr_f.png")),
+    ("4k/paste.png", include_bytes!("../assets/keys/4k/paste.png")),
+    ("4k/paste_f.png", include_bytes!("../assets/keys/4k/paste_f.png")),
+    ("2k/copy.png", include_bytes!("../assets/keys/2k/copy.png")),
+    ("2k/copy_f.png", include_bytes!("../assets/keys/2k/copy_f.png")),
+    ("2k/qr.png", include_bytes!("../assets/keys/2k/qr.png")),
+    ("2k/qr_f.png", include_bytes!("../assets/keys/2k/qr_f.png")),
+    ("2k/paste.png", include_bytes!("../assets/keys/2k/paste.png")),
+    ("2k/paste_f.png", include_bytes!("../assets/keys/2k/paste_f.png")),
+    ("hd/copy.png", include_bytes!("../assets/keys/hd/copy.png")),
+    ("hd/copy_f.png", include_bytes!("../assets/keys/hd/copy_f.png")),
+    ("hd/qr.png", include_bytes!("../assets/keys/hd/qr.png")),
+    ("hd/qr_f.png", include_bytes!("../assets/keys/hd/qr_f.png")),
+    ("hd/paste.png", include_bytes!("../assets/keys/hd/paste.png")),
+    ("hd/paste_f.png", include_bytes!("../assets/keys/hd/paste_f.png")),
+];
 
 /// `--keyboard`: the copies in `work`, or none and why.
 pub fn main(qml: &str, start: &str, work: &str, settings: &str) -> i32 {
@@ -33,10 +57,10 @@ pub fn main(qml: &str, start: &str, work: &str, settings: &str) -> i32 {
     }
 }
 
-/// All three changed before any is written.
+/// All three changed before any is written; then the images.
 fn write(qml: &str, start: &str, work: &str, service: &str) -> Result<(), String> {
     let read = |p: &str| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
-    let bottom = patch_bottom(&read(&format!("{qml}/{BOTTOM}"))?)?;
+    let bottom = patch_bottom(&read(&format!("{qml}/{BOTTOM}"))?, work)?;
     let nkb = patch_nkb(&read(&format!("{qml}/{NKB}"))?, service, work)?;
     let sh = patch_start(&read(start)?, work)?;
     let put = |p: String, text: String| std::fs::write(&p, text).map_err(|e| format!("{p}: {e}"));
@@ -44,7 +68,13 @@ fn write(qml: &str, start: &str, work: &str, service: &str) -> Result<(), String
     put(format!("{work}/qml/{NKB}"), nkb)?;
     put(format!("{work}/maliit-server.sh"), sh)?;
     std::fs::set_permissions(format!("{work}/maliit-server.sh"), std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("{work}/maliit-server.sh: {e}"))
+        .map_err(|e| format!("{work}/maliit-server.sh: {e}"))?;
+    for (name, png) in IMAGES {
+        let p = format!("{work}/qml/webocu-clipboard/{name}");
+        let dir = &p[..p.rfind('/').unwrap_or(0)];
+        std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&p, png)).map_err(|e| format!("{p}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// How often each anchor of a file was met: each must be met once.
@@ -74,7 +104,7 @@ impl Met {
 /// BottomArea.qml: the three buttons in the empty cell left of the space bar (a Rectangle, shown
 /// while More and Back are not), and the remote's way to them: down from the left column, left from
 /// the space bar, right from the last arrow.
-fn patch_bottom(src: &str) -> Result<String, String> {
+fn patch_bottom(src: &str, work: &str) -> Result<String, String> {
     let mut met = Met::new(&["signals", "focusin", "cell", "down", "space", "arrow"]);
     let mut out = String::new();
     for line in src.split_inclusive('\n') {
@@ -98,7 +128,7 @@ fn patch_bottom(src: &str) -> Result<String, String> {
                 match t {
                     "signal pressBack()" => {
                         met.hit("signals");
-                        out += SIGNALS;
+                        out += &SIGNALS.replace("$WORK", work);
                     }
                     "visible: !(showMoreButton || showBackButton)" => {
                         met.hit("cell");
@@ -153,21 +183,21 @@ fn patch_start(src: &str, work: &str) -> Result<String, String> {
 fn buttons() -> String {
     ROW_HEAD.to_string()
         + &[
-            button("copy", "Copy", "root.clipLabel(0)", "moveCursorRightButton", "qrButton", "0.36"),
+            button("copy", "Copy", "root.clipWord(0)", "moveCursorRightButton", "qrButton", "0.36"),
             button("qr", "Qr", "\"QR\"", "copyButton", "pasteButton", "0.28"),
-            button("paste", "Paste", "root.clipLabel(1)", "qrButton", "spaceButton", "0.36"),
+            button("paste", "Paste", "root.clipWord(1)", "qrButton", "spaceButton", "0.36"),
         ]
         .join("\n")
         + "            }\n"
 }
 
-/// One of the buttons: its id, its signal's word, its label, the buttons left and right of it, its
-/// share of the row.
-fn button(id: &str, word: &str, text: &str, left: &str, right: &str, share: &str) -> String {
+/// One of the buttons: its id (and its images' name), its signal's word, what the voice guide says,
+/// the buttons left and right of it, its share of the row.
+fn button(id: &str, word: &str, speak: &str, left: &str, right: &str, share: &str) -> String {
     BUTTON
         .replace("$ID", id)
         .replace("$WORD", word)
-        .replace("$TEXT", text)
+        .replace("$SPEAK", speak)
         .replace("$LEFT", left)
         .replace("$RIGHT", right)
         .replace("$SHARE", share)
@@ -177,28 +207,35 @@ const SIGNALS: &str = r#"    signal clickCopyButton()    // WebOCU Clipboard
     signal clickQrButton()      // WebOCU Clipboard
     signal clickPasteButton()   // WebOCU Clipboard
 
-    // WebOCU Clipboard: Copy (0) and Paste (1) in the language the keyboard is set to, English for a
-    // language not here; short, as the buttons are narrow. langCode is main.qml's, read as
+    // WebOCU Clipboard: what the voice guide says for Copy (0) and Paste (1), in the language the
+    // keyboard is set to, English for a language not here. langCode is main.qml's, read as
     // LeftFunctionArea reads it.
-    function clipLabel(i) {
-        var labels = {
+    function clipWord(i) {
+        var words = {
             "en": ["Copy", "Paste"],
-            "ru": ["Коп.", "Вст."],
-            "de": ["Kop.", "Einf."],
+            "ru": ["Копировать", "Вставить"],
+            "de": ["Kopieren", "Einfügen"],
             "es": ["Copiar", "Pegar"],
             "fr": ["Copier", "Coller"],
             "pl": ["Kopiuj", "Wklej"],
-            "sr": ["Коп.", "Нал."],
-            "uk": ["Коп.", "Вст."]
+            "sr": ["Копирај", "Налепи"],
+            "uk": ["Копіювати", "Вставити"]
         };
         var lang = typeof langCode === "string" ? langCode.substring(0, 2) : "";
-        return (labels[lang] || labels["en"])[i];
+        return (words[lang] || words["en"])[i];
+    }
+
+    // WebOCU Clipboard: a button's image for the keyboard's resolution, as style.getImage picks LG's;
+    // name_f is the one on the focus.
+    function clipImage(name) {
+        var res = style.resolution === style.resolution_4k ? "4k" : style.resolution === style.resolution_2k ? "2k" : "hd";
+        return "file://$WORK/qml/webocu-clipboard/" + res + "/" + name + ".png";
     }
 "#;
 
-const FOCUS_ROW: &str = r#"    function setFocusInRow(item) {   // WebOCU Clipboard: a button in the cell left of the space bar
+const FOCUS_ROW: &str = r#"    function setFocusInRow(item, name) {   // WebOCU Clipboard: a button in the cell left of the space bar
         root.focusItem(item, spacingButton.x + clipRow.x + item.x + root.xOffset, spacingButton.y + clipRow.y + item.y + root.yOffset);
-        root.focusImage("");
+        root.focusImage(clipImage(name + "_f"));
     }
 
 "#;
@@ -217,8 +254,8 @@ const BUTTON: &str = r#"                ButtonBase {
                     id: $IDButton
                     objectName: "$IDButton"
                     buttonStyle: style.panelButton
-                    text: $TEXT
-                    fontSizeMode: Text.Fit
+                    image: root.clipImage("$ID")
+                    audioText: $SPEAK
                     onTtsService: root.ttsService(text)
                     onReleased: click$WORDButton()
                     width: (parent.width - 2 * clipRow.spacing) * $SHARE
@@ -227,7 +264,7 @@ const BUTTON: &str = r#"                ButtonBase {
                         switch(state) {
                             case "Focus":
                             case "Select":
-                                root.setFocusInRow($IDButton);
+                                root.setFocusInRow($IDButton, "$ID");
                                 break;
                             default:
                                 break;
@@ -390,9 +427,9 @@ mod tests {
 
     #[test]
     fn left_of_the_space_bar() {
-        let b = patch_bottom(BOTTOM_IN).unwrap();
+        let b = patch_bottom(BOTTOM_IN, WORK).unwrap();
         assert_eq!(line(&b, "signal clickCopyButton()"), line(&b, "signal pressBack()") + 1);
-        assert!(line(&b, "function setFocusInRow(item)") < line(&b, "function setFocusIn(item)"));
+        assert!(line(&b, "function setFocusInRow(item, name)") < line(&b, "function setFocusIn(item)"));
         let (cell, more) = (line(&b, "id:spacingButton"), line(&b, "id: moreButton"));
         let (row, copy, qr, paste) = (
             line(&b, "id: clipRow"),
@@ -439,16 +476,27 @@ mod tests {
             line(&b, "function setKeyNavigation(column)") + 1
         );
         assert_eq!(count(&b, "root.setFocusInRow("), 3);
-        assert_eq!(count(&b, "root.focusImage(\"\");"), 1, "no image of another button on them");
+        assert_eq!(count(&b, "root.focusImage(clipImage(name + \"_f\"));"), 1, "the dark image on the focus");
         assert_eq!(count(&b, "buttonStyle: style.panelButton"), 3, "the look of the row's other buttons");
         assert_eq!(count(&b, "meetTopBoundary(-1);"), 3, "up: the left column");
+        for id in ["copy", "qr", "paste"] {
+            assert_eq!(count(&b, &format!("image: root.clipImage(\"{id}\")\n")), 1, "{id}: its image");
+            assert_eq!(count(&b, &format!("root.setFocusInRow({id}Button, \"{id}\");")), 1, "{id}: its focus image");
+        }
+        assert_eq!(count(&b, "text: "), 0, "images, no text");
         assert_eq!(
-            (count(&b, "text: root.clipLabel(0)"), count(&b, "text: root.clipLabel(1)"), count(&b, "text: \"QR\"")),
-            (1, 1, 1)
+            (
+                count(&b, "audioText: root.clipWord(0)"),
+                count(&b, "audioText: root.clipWord(1)"),
+                count(&b, "audioText: \"QR\"")
+            ),
+            (1, 1, 1),
+            "the voice guide: words"
         );
+        assert_eq!(count(&b, "\"file:///tmp/webocu.clipboard/qml/webocu-clipboard/\" + res"), 1, "the images in WORK");
         assert_eq!(count(&b, "signal click"), 3);
         assert_eq!(b.lines().filter(|l| l.trim_start().starts_with('"') && l.contains("\": [")).count(), 8);
-        assert_eq!(count(&b, r#""ru": ["Коп.", "Вст."]"#), 1);
+        assert_eq!(count(&b, r#""ru": ["Копировать", "Вставить"]"#), 1);
         assert_eq!(count(&b, "voiceButton") + count(&b, "root.buttonStyle"), 0, "nothing of another file's");
     }
 
@@ -473,6 +521,26 @@ mod tests {
         assert_eq!(n.matches('{').count(), n.matches('}').count(), "every block closed");
     }
 
+    /// Each button's two images in each resolution, as big as LG's keyboard there (60, 30, 20 pixels
+    /// square: the 4k size over 1, 2 and 3).
+    #[test]
+    fn the_images() {
+        for res in ["4k", "2k", "hd"] {
+            for id in ["copy", "qr", "paste"] {
+                for name in [format!("{res}/{id}.png"), format!("{res}/{id}_f.png")] {
+                    let png = IMAGES.iter().find(|i| i.0 == name).unwrap_or_else(|| panic!("no {name}")).1;
+                    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+                    let want = match res {
+                        "4k" => 60,
+                        "2k" => 30,
+                        _ => 20,
+                    };
+                    assert_eq!((&png[1..4], side(16), side(20)), (&b"PNG"[..], want, want), "{name}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_start_script() {
         let s = patch_start(SH_IN, WORK).unwrap();
@@ -483,14 +551,14 @@ mod tests {
     #[test]
     fn anchors_met_once_or_nothing() {
         let twice = BOTTOM_IN.replacen("signal pressBack()", "signal pressBack()\n    signal pressBack()", 1);
-        assert_eq!(patch_bottom(&twice), Err("anchor signals: 2".into()));
+        assert_eq!(patch_bottom(&twice, WORK), Err("anchor signals: 2".into()));
         let none = NKB_IN.replace("        onPressBack:root.setToDefault()\n", "");
         assert_eq!(patch_nkb(&none, SERVICE, WORK), Err("anchor connect: 0".into()));
         assert_eq!(patch_start("exec x\n", WORK), Err("anchor LD_PRELOAD: 0".into()));
         let other = BOTTOM_IN.replace("meetLeftBoundary()", "meetLeftEdge()");
-        assert_eq!(patch_bottom(&other), Err("anchor space: 0".into()));
+        assert_eq!(patch_bottom(&other, WORK), Err("anchor space: 0".into()));
         let both = BOTTOM_IN.replace("    function setKeyNavigation(column) {\n", "");
-        assert_eq!(patch_bottom(&both), Err("anchor down: 0".into()));
+        assert_eq!(patch_bottom(&both, WORK), Err("anchor down: 0".into()));
     }
 
     /// The command: the copies written, the originals left as they are; qmllint reads them when there
@@ -520,6 +588,9 @@ mod tests {
         let sh = work.join("maliit-server.sh");
         assert_eq!(std::fs::metadata(&sh).unwrap().permissions().mode() & 0o777, 0o755);
         assert_eq!(std::fs::read_to_string(qml.join(BOTTOM)).unwrap(), BOTTOM_IN, "the original untouched");
+        for (name, png) in IMAGES {
+            assert_eq!(std::fs::read(work.join("qml/webocu-clipboard").join(name)).unwrap(), png, "{name}");
+        }
         if let Ok(out) = std::process::Command::new("qmllint")
             .arg(work.join("qml").join(BOTTOM))
             .arg(work.join("qml").join(NKB))

@@ -37,7 +37,8 @@ static LOOK: &[Row] = &[
     Opt("appEffect"),
     Opt("appAutoHide"),
 ];
-static PHONE: &[Row] = &[Opt("appPairing"), Code, Opt("appPhoneType"), Opt("appQrClose"), Opt("appQrPlace")];
+static PHONE: &[Row] =
+    &[Opt("appPairing"), Code, Opt("appPhoneType"), Opt("appQrClose"), Opt("appQrPlace"), Opt("appCorner")];
 
 /// The rail: id and glyph; titles, short labels and subtitles are `section.<id>[.short|.sub]`.
 const SECTIONS: [(&str, &str); 4] = [("common", "common"), ("look", "look"), ("qr", "qr"), ("about", "about")];
@@ -764,6 +765,7 @@ mod tests {
             Item::Row(Opt("appPhoneType")),
             Item::Row(Opt("appQrClose")),
             Item::Row(Opt("appQrPlace")),
+            Item::Row(Opt("appCorner")),
         ];
         assert_eq!(m.items(&c), rows);
         assert_eq!(Menu::status(Code, &c), "482-913");
@@ -893,7 +895,7 @@ mod tests {
             (Menu::value_label("appQrClose", "off"), Menu::value_label("appQrClose", "20")),
             ("Off".into(), "20 s".into())
         );
-        assert_eq!(Menu::value_label("appQrPlace", "top"), "Top");
+        assert_eq!(Menu::value_label("appQrPlace", "center"), "Center");
         for key in ["appLanguage", "appAccent", "appEffect", "appAutoHide", "appQrClose", "appQrPlace"] {
             let Kind::Choice(values, ..) = opt(key).kind else { panic!("{key}") };
             for v in values {

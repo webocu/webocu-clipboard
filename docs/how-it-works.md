@@ -21,9 +21,11 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
     keyboard types a letter; QR asks the service for the QR window. One more request always waits on
     the service (`/typed`, answered within a minute, then asked again) and types what a phone sends.
 
-  Copy and Paste are labelled in the language the keyboard is set to (`langCode`, which LG's own
-  `LeftFunctionArea.qml` reads too), short to fit: English, Russian, German, Spanish, French,
-  Polish, Serbian or Ukrainian, English for the others.
+  The buttons are images (Lucide glyphs in `assets/keys`, in the binary): it writes them next to
+  the copies, one size for each of the keyboard's resolutions and a dark one for the focus, which
+  LG's keyboard shows as it shows its space bar's. The voice guide says Copy and Paste in the
+  language the keyboard is set to (`langCode`, which LG's own `LeftFunctionArea.qml` reads too):
+  English, Russian, German, Spanish, French, Polish, Serbian or Ukrainian, English for the others.
   Before anything is changed, the md5 of `BottomArea.qml`, `NormalKeyboard.qml` and the
   keyboard's start script must be a set the change was tried on (`KNOWN` in `clipboard.sh`); on
   any other firmware the panel says "not supported". `make lg-check` tries the change on a TV's
@@ -58,6 +60,17 @@ Rust and SDL2, on the kit of [WebOCU Shades](https://github.com/webocu/webocu-sh
   the focus or the pointer, so the keyboard keeps both, with the QR code near the top of the screen.
   It asks the service for the address five times a second and closes when a phone has sent, at the
   end of its time, on Back or when the screen goes dark.
+- **The QR corner** (Settings → Phone → QR in the corner, off by default) needs no change to the
+  keyboard. With it on, the app's window stays when the panel or the QR card closes: still
+  transparent, without the focus, taking the pointer only in a 96 px square at the top-left corner
+  (its input region). The pointer there shows a circle with the QR glyph; a click asks the service
+  for a code (`/qr?here`, no launch) and shows the card in the same window. A relaunch while the
+  corner is up is the keyboard's QR button when the service has made a new code since (the count in
+  `/qr/url`'s X-Version), else the launcher: the panel. The TV closes overlays (about two minutes
+  after a launch, and when a full-screen app starts); the service then launches the app again with
+  `{"corner":true}`, while the screen is lit. The service runs with the buttons, or alone
+  (`clipboard.sh web on`, and at boot with Start with TV where the buttons cannot go in). WebOCU
+  Shades also takes the pointer at the top-left corner: with both on, the window on top gets it.
 - **Switching** is `clipboard.sh buttons on|off`: the two mounts and the service, then `systemctl
   restart maliit-server`. If the keyboard does not come back with the change within 10 s, the change is
   taken out and the keyboard restarted without it. Off unmounts both. Something else mounted over the

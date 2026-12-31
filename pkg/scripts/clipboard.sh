@@ -6,6 +6,7 @@
 #   sh clipboard.sh buttons on|off  Copy, QR and Paste in LG's keyboard and the service, now (the
 #                                   keyboard restarts)
 #   sh clipboard.sh boot on|off     the buttons at every TV start: an init.d link (on puts them in now too)
+#   sh clipboard.sh web on|off      the service alone, for the app's QR corner on any keyboard
 #   <link> (no argument)            at boot (run-parts): puts the buttons in, in the background
 #
 # Every command prints its answer on the last line, "ok ..." or "error <why>", and exits 0: the
@@ -22,7 +23,8 @@
 #
 # The service is the app's binary as `--serve`, as root in the background (its pid in WORK/web.pid,
 # its log WORK/web.log): it holds the clipboard and the phone's page. It starts and stops with the
-# buttons; status starts it again when it is gone.
+# buttons; status starts it again when it is gone. "web on" starts it alone (the app's QR corner), and
+# so does a TV start when the keyboard is not one the change was tried on.
 #
 # The init.d link follows the other webocu apps: run-parts skips names with a dot and files without
 # the x bit, so the link is 00_<id with _ for every other character>_autostart and points at a 755
@@ -183,6 +185,7 @@ web_running() {
 
 web_start() {
     web_running && return 0
+    mkdir -p "$WORK" && chmod 700 "$WORK" || return 1
     "$SERVE" --serve --app "$APP_ID" --settings "$SETTINGS" >"$WEBLOG" 2>&1 </dev/null &
     echo $! >"$PIDF"
     log "service: started (pid $!)"
@@ -308,9 +311,13 @@ do_boot() { # on|off
             return 0
         fi
         log "boot on: $LINK -> $COPY"
-        # wanted at every start, so wanted now as well
+        # wanted at every start, so wanted now as well; a keyboard the change was not tried on gets
+        # the service alone
         r=$(buttons_on)
-        case $r in error*) echo "$r" && return 0 ;; esac
+        case $r in
+        "error unsupported") web_start ;;
+        error*) echo "$r" && return 0 ;;
+        esac
         ;;
     off)
         if [ -L "$LINK" ] && ! link_ours; then
@@ -329,7 +336,7 @@ do_boot() { # on|off
     if [ "$1" = off ] && link_ours; then echo "error the link stays"; else answer; fi
 }
 
-# At boot: wait for the keyboard, then put the buttons in.
+# At boot: wait for the keyboard, then put the buttons in; the service starts even when they cannot.
 start() {
     n=0
     while [ "$($SYSTEMCTL is-active maliit-server 2>/dev/null)" != active ] && [ "$n" -lt "$KBD_WAIT" ]; do
@@ -337,11 +344,25 @@ start() {
         n=$((n + 1))
     done
     log "boot: $(buttons_on)"
+    web_start
+}
+
+do_web() { # on|off
+    case $1 in
+    on) data_dir && web_start ;;
+    off) web_stop ;;
+    *)
+        echo "error usage: clipboard.sh web on|off"
+        return 0
+        ;;
+    esac
+    answer
 }
 
 case ${1:-boot} in
 status) do_status ;;
 buttons) do_buttons "${2:-}" ;;
+web) do_web "${2:-}" ;;
 boot)
     if [ $# -eq 0 ] || [ -z "${2:-}" ]; then
         # init.d at boot (run-parts calls the link with no argument): the app's own script does the
@@ -358,6 +379,6 @@ boot)
     fi
     ;;
 start) start ;;
-*) echo "error usage: clipboard.sh status | buttons on|off | boot on|off" ;;
+*) echo "error usage: clipboard.sh status | buttons on|off | boot on|off | web on|off" ;;
 esac
 exit 0
