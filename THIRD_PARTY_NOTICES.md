@@ -15,7 +15,7 @@ own source.
 | [qrcodegen](https://crates.io/crates/qrcodegen) 1.8 (Project Nayuki's QR Code generator), the QR codes | MIT | linked into the binary; `licenses/qrcodegen-LICENSE.txt` |
 | The glyphs `assets/svg/icon-{x,clipboard,eraser,qr}.svg` ([Lucide](https://lucide.dev)), rendered into `assets/icon-*.png` | ISC | linked into the binary; `licenses/lucide-LICENSE.txt` |
 | The glyphs `assets/svg/icon-{app,common,look,about}.svg`: WebOCU Dock's own | MIT | linked into the binary |
-| The app icons `pkg/icon.png` and `pkg/largeIcon.png` (drawn by `tools/icons.py`) | MIT (WebOCU Clipboard's own) | the package |
+| The app icons `pkg/icon.png` and `pkg/largeIcon.png` | MIT (WebOCU Clipboard's own) | the package |
 
 ## The keyboard library (`helpers/src/clipkbd.c`)
 

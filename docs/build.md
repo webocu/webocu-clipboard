@@ -11,7 +11,6 @@ make sim        # the app in a desktop window (WSLg/X11): arrows, Enter, Esc = B
 make ipk        # -> dist/webocu.clipboard_<version>_arm.ipk
 make lg-check LG=<qml dir> LG_SH=<maliit-server.sh>   # the keyboard change on a TV's own files
 make glyphs     # assets/icon-*.png from assets/svg
-make icons      # pkg/icon.png and pkg/largeIcon.png from assets/webocu_icon_455x455.png
 make clean | distclean | purge
 ```
 

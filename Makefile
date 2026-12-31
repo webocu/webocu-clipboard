@@ -104,7 +104,7 @@ READELF = $(NDK)/bin/arm-webos-linux-gnueabi-readelf
 SIM_ARGS = --sim $(if $(wildcard fixtures/fs),fixtures,sample) $(if $(NOROOT),--noroot) $(if $(STATE),--state $(STATE)) \
 	$(if $(CLIP),--clip $(CLIP)) $(if $(QR),--qr $(QR))
 
-.PHONY: arm build check clean deploy distclean fmt glyphs help hook host icons image ipk lg-check lint purge sdl \
+.PHONY: arm build check clean deploy distclean fmt glyphs help hook host image ipk lg-check lint purge sdl \
 	shell shot sim test tv-add tv-close tv-fixtures tv-home tv-info tv-install tv-key tv-launch tv-list \
 	tv-log tv-remove tv-shot tv-state tv-uninstall
 
@@ -186,9 +186,6 @@ sim: host ## the app in a desktop window (arrows, Enter, Esc = Back, R = relaunc
 glyphs: | $(STAMPS)/image ## re-render assets/icon-*.png from assets/svg (80px, white)
 	@mkdir -p build
 	$(RUN) sh tools/glyphs.sh
-
-icons: | $(STAMPS)/image ## re-draw pkg/icon.png (80px) and pkg/largeIcon.png (130px)
-	$(RUN) python3 -I tools/icons.py
 
 # --- TV ----------------------------------------------------------------------------------------
 # Over ssh as TV_USER (tools/tv.sh), to the TV bound with tv-add, or TV= and TV_PASS=. tv-fixtures,
