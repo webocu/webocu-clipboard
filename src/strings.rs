@@ -45,30 +45,7 @@ pub fn from_locale(tag: &str) -> &'static str {
     LANGS[column(&lang)]
 }
 
-/// The language a browser asks for (Accept-Language: `ru-RU,ru;q=0.9,en;q=0.8`): the first of its
-/// languages the app has, by weight, else English.
-pub fn from_accept_language(header: &str) -> &'static str {
-    let mut tags: Vec<(f32, usize, &str)> = header
-        .split(',')
-        .enumerate()
-        .filter_map(|(i, part)| {
-            let mut it = part.split(';');
-            let tag = it.next()?.trim();
-            let q = it.find_map(|p| p.trim().strip_prefix("q=")).map_or(Some(1.0), |q| q.trim().parse().ok())?;
-            Some((q, i, tag))
-        })
-        .collect();
-    tags.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    tags.iter()
-        .filter(|(q, _, _)| *q > 0.0)
-        .find_map(|(_, _, tag)| {
-            let lang = tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-            LANGS.iter().copied().find(|l| *l == lang)
-        })
-        .unwrap_or("en")
-}
-
-/// The text of `key` in the language `code` (the web page's, whatever the app's is).
+/// The text of `key` in the language `code` (the web page's: the service has no global language).
 pub fn t_in(code: &str, key: &str) -> String {
     lookup(key, column(code))
 }
@@ -126,14 +103,9 @@ mod tests {
     }
 
     #[test]
-    fn accept_language() {
-        assert_eq!(from_accept_language("ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"), "ru");
-        assert_eq!(from_accept_language("pt-BR,pt;q=0.9,de;q=0.8,en;q=0.7"), "de");
-        assert_eq!(from_accept_language("en;q=0.5, uk;q=0.9"), "uk", "by weight");
-        assert_eq!(from_accept_language("fr;q=0, es"), "es", "q=0 is a no");
-        assert_eq!(from_accept_language("ja-JP"), "en");
-        assert_eq!(from_accept_language(""), "en");
+    fn in_a_language() {
         assert_eq!(t_in("ru", "web.send"), "Отправить");
+        assert_eq!(t_in("xx", "web.send"), "Send", "English for another");
     }
 
     // The language is global; these tests leave it alone (others run in parallel and read it).

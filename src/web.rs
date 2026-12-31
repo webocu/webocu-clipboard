@@ -14,8 +14,8 @@
 //!     GET    /typed    the keyboard, always waiting: a phone's text to type into the field (200), or
 //!                      none within TYPED_WAIT (204); the newest request alone gets it
 //!   from anywhere:
-//!     GET    /         the page: the pairing code's form, or (paired, or pairing off) a field, Send
-//!                      and the TV's clipboard
+//!     GET    /         the page, in the app's language: the pairing code's form, or (paired, or
+//!                      pairing off) a field, Send, Clear and the TV's clipboard
 //!     POST   /pair     the pairing code: right, the phones' key in a cookie (204); wrong (403); too
 //!                      many wrong ones this hour (429)
 //!     POST   /         a phone's text, as often as it likes: into the clipboard, and to the keyboard
@@ -29,7 +29,7 @@
 //! Copy is cut to it, a phone's longer text is refused.
 
 use crate::prefs::Prefs;
-use crate::strings::{from_accept_language, t_in};
+use crate::strings::t_in;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
@@ -108,7 +108,6 @@ pub struct Service {
 struct Request {
     method: String,
     path: String,
-    accept_language: String,
     cookie: String,
     body: Vec<u8>,
 }
@@ -154,8 +153,10 @@ fn reason(code: u16) -> &'static str {
     }
 }
 
-/// What settings.json says now: pairing and typing on, the pairing code, the phones' key.
+/// What settings.json says now: the app's language, pairing and typing on, the pairing code, the
+/// phones' key.
 struct Phone {
+    lang: &'static str,
     pairing: bool,
     typing: bool,
     code: String,
@@ -270,6 +271,7 @@ impl Service {
     fn phone(&self) -> Phone {
         let p = Prefs::load(self.cfg.settings.clone());
         Phone {
+            lang: p.app_language(),
             pairing: p.on("appPairing"),
             typing: p.on("appPhoneType"),
             code: p.pair_code().to_string(),
@@ -359,12 +361,11 @@ impl Service {
 
     /// The page: the pairing code's form until the phone is paired (or pairing is off).
     fn page(&self, req: &Request) -> Response {
-        let lang = from_accept_language(&req.accept_language);
         let phone = self.phone();
         let s = self.state.lock().unwrap();
         let html = match allowed(&phone, req) {
-            true => render(lang, "live", self.cfg.limit, &s.clip, phone.typing),
-            false => render(lang, "pair", self.cfg.limit, "", phone.typing),
+            true => render(phone.lang, "live", self.cfg.limit, &s.clip, phone.typing),
+            false => render(phone.lang, "pair", self.cfg.limit, "", phone.typing),
         };
         Response::new(200, "text/html; charset=utf-8", html)
     }
@@ -483,14 +484,13 @@ fn read_request(stream: &mut impl Read, limit: usize) -> Result<Request, u16> {
     if method.is_empty() || !path.starts_with('/') {
         return Err(400);
     }
-    let (mut length, mut accept_language, mut cookie) = (0usize, String::new(), String::new());
+    let (mut length, mut cookie) = (0usize, String::new());
     for l in lines {
         let Some((name, value)) = l.split_once(':') else { continue };
         let value = value.trim();
         match name.trim().to_ascii_lowercase().as_str() {
             "content-length" => length = value.parse().map_err(|_| 400u16)?,
             "transfer-encoding" => return Err(501),
-            "accept-language" => accept_language = value.chars().take(200).collect(),
             "cookie" => cookie = value.chars().take(1000).collect(),
             _ => {}
         }
@@ -505,7 +505,7 @@ fn read_request(stream: &mut impl Read, limit: usize) -> Result<Request, u16> {
         body.extend_from_slice(&rest);
     }
     body.truncate(length);
-    Ok(Request { method, path, accept_language, cookie, body })
+    Ok(Request { method, path, cookie, body })
 }
 
 fn write_response(stream: &mut impl Write, r: &Response) -> std::io::Result<()> {
@@ -539,7 +539,7 @@ fn escape(s: &str) -> String {
     out
 }
 
-/// The page in `lang`, `state` live (a field and Send) or pair (the code's form): assets/web.html
+/// The page in `lang`, `state` live (a field, Send and Clear) or pair (the code's form): assets/web.html
 /// with its `{{name}}`s filled in, every value escaped. The names: lang, state, limit, clip, clipState,
 /// lead (as Settings -> appPhoneType has it, `typing`), else the string `web.<name>`.
 fn render(lang: &str, state: &str, limit: usize, clip: &str, typing: bool) -> String {
@@ -678,13 +678,7 @@ mod tests {
     }
 
     fn req(method: &str, path: &str, body: &str) -> Request {
-        Request {
-            method: method.into(),
-            path: path.into(),
-            accept_language: "ru-RU,ru;q=0.9".into(),
-            cookie: String::new(),
-            body: body.into(),
-        }
+        Request { method: method.into(), path: path.into(), cookie: String::new(), body: body.into() }
     }
 
     fn with(mut r: Request, cookie: &str) -> Request {
@@ -708,7 +702,7 @@ mod tests {
     fn requests() {
         let raw = b"POST /abc?x=1 HTTP/1.1\r\nHost: x\r\nAccept-Language: de\r\nCookie: wcb=k\r\nContent-Length: 5\r\n\r\nhello";
         let r = read_request(&mut &raw[..], 16).unwrap();
-        assert_eq!((r.method.as_str(), r.path.as_str(), r.accept_language.as_str()), ("POST", "/abc?x=1", "de"));
+        assert_eq!((r.method.as_str(), r.path.as_str()), ("POST", "/abc?x=1"));
         assert_eq!((r.cookie.as_str(), r.body.as_slice()), ("wcb=k", &b"hello"[..]));
         let long = b"POST / HTTP/1.1\r\nContent-Length: 17\r\n\r\n";
         assert_eq!(read_request(&mut &long[..], 16).err(), Some(413), "over the limit, before the body");
@@ -752,12 +746,12 @@ mod tests {
 
     #[test]
     fn a_phone_pairs_once_and_sends_often() {
-        let file = settings("pair", &format!(r#"{{"pairCode":"123456","phoneKey":"{KEY}"}}"#));
+        let file = settings("pair", &format!(r#"{{"pairCode":"123456","phoneKey":"{KEY}","tvLanguage":"ru"}}"#));
         let s = service(Some(file.clone()), Duration::from_secs(60));
         s.handle(&req("PUT", "/clip", "secret"), true);
         let page = html(s.handle(&req("GET", "/", ""), false));
         assert!(page.contains("class=\"pair\"") && !page.contains("secret"), "the code's form, not the clipboard");
-        assert!(page.contains("lang=\"ru\""), "in the phone's language");
+        assert!(page.contains("lang=\"ru\""), "in the app's language");
         assert_eq!(s.handle(&req("POST", "/", "hi"), false).code, 401);
         assert_eq!(s.handle(&req("POST", "/pair", "654-321"), false).code, 403);
         let paired = s.handle(&req("POST", "/pair", " 123-456 "), false);
@@ -767,6 +761,7 @@ mod tests {
         let jar = format!("theme=dark; wcb={KEY}");
         let page = html(s.handle(&with(req("GET", "/", ""), &jar), false));
         assert!(page.contains("class=\"live\"") && page.contains("secret"));
+        assert!(page.contains(">Очистить</button>") && page.contains(">Отправить</button>"), "Clear and Send");
         for text in ["one", "two", "три"] {
             assert_eq!(s.handle(&with(req("POST", "/", text), &jar), false).code, 204, "as often as it likes");
         }

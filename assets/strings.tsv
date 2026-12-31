@@ -145,6 +145,7 @@ web.tooMany	Too many tries. Try again later.	Слишком много попы�
 web.placeholder	Text for the TV	Текст для ТВ	Text für den TV	Texto para la TV	Texte pour la TV	Tekst dla telewizora	Текст за ТВ	Текст для ТБ
 web.bytes	{n} / {max} B	{n} / {max} Б	{n} / {max} B	{n} / {max} B	{n} / {max} o	{n} / {max} B	{n} / {max} B	{n} / {max} Б
 web.send	Send	Отправить	Senden	Enviar	Envoyer	Wyślij	Пошаљи	Надіслати
+web.clear	Clear	Очистить	Leeren	Borrar	Effacer	Wyczyść	Обриши	Очистити
 web.failed	Not sent. Try again.	Не отправлено. Попробуйте ещё раз.	Nicht gesendet. Bitte erneut versuchen.	No se ha enviado. Inténtalo de nuevo.	Non envoyé. Réessayez.	Nie wysłano. Spróbuj ponownie.	Није послато. Покушајте поново.	Не надіслано. Спробуйте ще раз.
 web.onTv	On the TV now	Сейчас на ТВ	Gerade auf dem TV	Ahora en la TV	Actuellement sur la TV	Teraz na telewizorze	Сада на ТВ-у	Зараз на ТБ
 web.copy	Copy	Скопировать	Kopieren	Copiar	Copier	Kopiuj	Копирај	Скопіювати

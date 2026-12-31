@@ -32,5 +32,8 @@ without waiting, `/typed`, the port from `settings.json`, an anchor met twice or
 lg-check` on the webOS Hub's files: every anchor met, qmllint clean, the copies byte for byte the
 ones `clipboard.sh` made before the change moved into the binary.
 
-**Not yet on a TV:** 0.2.0 (the QR window, a phone's page and pairing, typing into a field, the short
-labels), Start with TV after a restart, password fields, LG's browser.
+**WebOCU Clipboard 0.2.0 on a webOS Hub:** the buttons switched off and on again with the new
+build (the earlier service stopped, the new one on port 11011); a phone paired with the code and
+sent several texts from one page; the panel's Clear.
+
+**Not yet on a TV:** Start with TV after a restart, password fields, LG's browser.

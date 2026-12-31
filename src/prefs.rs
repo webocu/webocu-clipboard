@@ -394,13 +394,10 @@ impl Prefs {
     /// The language to show: the chosen one, or for `auto` the TV's, asked once (`detect`) and kept
     /// under `tvLanguage`, English when the TV could not tell quickly.
     pub fn language(&mut self, detect: impl FnOnce() -> Result<String, String>) -> &'static str {
-        let choice = self.choice("appLanguage");
-        if choice != "auto" {
+        if self.choice("appLanguage") != "auto" {
             self.remove(TV_LANGUAGE);
-            return choice;
         }
-        let kept = self.map.get(TV_LANGUAGE).and_then(Value::as_str);
-        if let Some(code) = kept.and_then(|k| crate::strings::LANGS.iter().copied().find(|l| *l == k)) {
+        if let Some(code) = self.kept_language() {
             return code;
         }
         let code = match detect() {
@@ -415,6 +412,23 @@ impl Prefs {
         };
         self.set(TV_LANGUAGE, code.into());
         code
+    }
+
+    /// The language chosen, or for `auto` the TV's as kept under `tvLanguage` (None before the app
+    /// has asked the TV).
+    fn kept_language(&self) -> Option<&'static str> {
+        let choice = self.choice("appLanguage");
+        if choice != "auto" {
+            return Some(choice);
+        }
+        let kept = self.map.get(TV_LANGUAGE).and_then(Value::as_str);
+        kept.and_then(|k| crate::strings::LANGS.iter().copied().find(|l| *l == k))
+    }
+
+    /// The app's language as the file has it, for the phone's page: English before the app has asked
+    /// the TV.
+    pub fn app_language(&self) -> &'static str {
+        self.kept_language().unwrap_or("en")
     }
 
     pub fn on(&self, key: &str) -> bool {
@@ -492,10 +506,13 @@ mod tests {
     #[test]
     fn language_once() {
         let mut p = Prefs::load(None);
+        assert_eq!(p.app_language(), "en", "the phone's page before the app has asked the TV");
         assert_eq!(p.language(|| Ok("uk-UA".into())), "uk");
         assert_eq!(p.language(|| panic!("asked again")), "uk", "kept");
+        assert_eq!(p.app_language(), "uk", "the phone's page as the app");
         p.set("appLanguage", "de".into());
         assert_eq!(p.language(|| panic!("not asked for a chosen language")), "de");
+        assert_eq!(p.app_language(), "de");
     }
 
     #[test]

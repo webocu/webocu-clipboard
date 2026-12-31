@@ -1,7 +1,8 @@
 # From a phone
 
-Press **QR** in the keyboard (or in the panel) and scan the code with the phone. The page has a field
-and Send; send as many texts as you like from it. Each text goes into the TV's clipboard and, while
+Press **QR** in the keyboard (or in the panel) and scan the code with the phone. The page, in the
+app's language, has a field, Send and Clear; send as many texts as you like from it, the same one
+again too: it stays in the field until Clear. Each text goes into the TV's clipboard and, while
 the keyboard is open, is typed into the field (Settings → Phone → Type the phone's text at once; off,
 use Paste). The QR code closes when the phone sends, after its time (Settings → Phone → Close the QR
 code after) or on Back.

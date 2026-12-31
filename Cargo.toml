@@ -1,6 +1,6 @@
 [package]
 name = "webocu-clipboard"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 description = "WebOCU Clipboard: Copy, Paste and text from a phone in the on-screen keyboard of webOS TV (Rust + SDL2)."

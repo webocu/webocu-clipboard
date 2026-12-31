@@ -41,6 +41,7 @@ input {
   letter-spacing: .12em; text-align: center;
 }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.buttons { display: flex; gap: 10px; }
 .bar { margin-top: 12px; }
 .count { color: var(--dim); font-size: 14px; }
 .count.over { color: var(--bad); }
@@ -78,7 +79,7 @@ pre {
     <textarea id="text" placeholder="{{placeholder}}"></textarea>
     <div class="row bar">
       <span id="count" class="count" data-format="{{bytes}}"></span>
-      <button id="send" disabled>{{send}}</button>
+      <span class="buttons"><button id="clear" class="quiet" disabled>{{clear}}</button><button id="send" disabled>{{send}}</button></span>
     </div>
     <p id="msg" class="msg" data-sent="{{sent}}" data-failed="{{failed}}"></p>
     <div id="card" class="card {{clipState}}">
@@ -120,8 +121,9 @@ pre {
     }, function () { retry('failed'); });
   });
 
-  // The text, sent as often as the phone likes. 401: the TV forgot its phones, so the code again.
-  var text = $('text'), send = $('send'), count = $('count'), msg = $('msg'), copy = $('copy');
+  // The text, sent as often as the phone likes; it stays in the field until Clear. 401: the TV forgot
+  // its phones, so the code again.
+  var text = $('text'), send = $('send'), clear = $('clear'), count = $('count'), msg = $('msg'), copy = $('copy');
   var limit = +document.querySelector('main').getAttribute('data-limit');
   function bytes(s) {
     return window.TextEncoder ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length;
@@ -131,6 +133,7 @@ pre {
     count.textContent = count.getAttribute('data-format').replace('{n}', n).replace('{max}', limit);
     count.className = n > limit ? 'count over' : 'count';
     send.disabled = n === 0 || n > limit;
+    clear.disabled = n === 0;
   }
   function failed() {
     say(msg, 'failed');
@@ -144,13 +147,18 @@ pre {
     post('/', value).then(function (r) {
       if (r.status === 401) return location.reload();
       if (!r.ok) return failed();
-      text.value = '';
       update();
       say(msg, 'sent', true);
       $('clip').textContent = value;
       $('card').className = 'card full';
       copy.textContent = copy.getAttribute('data-label');
     }, failed);
+  });
+  clear.addEventListener('click', function () {
+    text.value = '';
+    say(msg, '');
+    update();
+    text.focus();
   });
   // No navigator.clipboard over plain http: the text is selected and copied the old way.
   copy.addEventListener('click', function () {
